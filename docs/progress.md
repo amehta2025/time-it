@@ -10,7 +10,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 
 | ID | Task | Round | Depends on | Status | Blockers | PR |
 |---|---|---|---|---|---|---|
-| T0 | Specification | 0 | — | in review | Owner approval | — |
+| T0 | Specification | 0 | — | in review | Owner approval | #5 |
 | T1 | Schema | 1 | T0 | not started | T0 | — |
 | T2 | Browser tests | 1 | T0 | not started | T0; owner approval for `@playwright/test` | — |
 | T3 | Movement | 2 | T1 | not started | T1 | — |
@@ -180,4 +180,4 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 
 ## Log
 
-- 2026-12-24 · T0 opened.
+- 2026-12-24 · T0 opened as #5.
