@@ -155,3 +155,12 @@ it('reports every unexpected key at its own location', () => {
     message: 'QB: Remove the unknown field "' + key + '".',
   })))
 })
+
+it.each([
+  [{ team: 'special' }, 'Choose offense or defense.'],
+  [{ role: 'K' }, 'Choose QB, RB, FB, WR, TE, OL, DL, LB, CB or S.'],
+  [{ team: 'defense' }, 'QB is not a role on defense.'],
+] as const)('rejects invalid team or role %#', (fields, message) => {
+  const problem = fails(player(fields), 'QB: ' + message, 'qb')
+  expect(problem.where).toEqual(['players', 0, 'team' in fields && fields.team === 'special' ? 'team' : 'role'])
+})
