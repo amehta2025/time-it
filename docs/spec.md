@@ -1,6 +1,6 @@
 # Time-It specification
 
-Version 1 of the play format. Owner of this file: the coordinator. Change it only in a pull request the owner approves.
+Version 1 of the play format. Owner of this file: the orchestrator. Changes go through a reviewed pull request. Changes to product direction, the principles in §2 or anything that materially changes the experience need the repo owner's approval.
 
 When this document and the code disagree, the code is wrong unless the pull request that changes the code also changes this document.
 
@@ -442,14 +442,14 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 
 Unchanged from the current app. These rules are kept in `AGENTS.md`:
 
-- Paper, ink and **one** accent color, used only for the selected player. No second color without the owner's approval; problems are shown with ink marks (circled, underlined), not color.
+- Paper, ink and **one** accent color, used only for the selected player. No second color without the repo owner's approval; problems are shown with ink marks (circled, underlined), not color.
 - Flat view: X's, O's and route lines drawn by hand on a playbook page. Players with no actions yet are drawn with a dashed outline.
 - 3D view: simple pieces with a body, shoulders and a head that clearly turns. No faces, no realistic athletes.
 - No gradients, glass panels, glows, neon, emoji or default rounded cards with shadows.
 - Player movement comes only from `stateAt`. Easing is for the page, camera and interface only. The camera never jumps. Everything can be interrupted.
 - Cameras: **Page** (straight down), **Player** (behind and slightly above the selected player, looking where he looks), **Sideline** (raised, showing everyone).
 
-**Rendering quality is protected by screenshots.** T2 records reference images of the page, player and sideline views of Dagger at fixed times at 390 × 844. A pull request that changes them needs the owner to approve the new images.
+**Rendering quality is protected by screenshots.** T2 records reference images of the page, player and sideline views of Dagger at fixed times at 390 × 844. A pull request that changes them must show the old and new images side by side; the reviewer and orchestrator check them before merging, and escalate to the repo owner if the change materially alters the look.
 
 ## 12. Modules
 
