@@ -3,13 +3,16 @@
   --ink: #1f1d1a;
   color: var(--ink);
   background: var(--paper);
-  font-family: Georgia, 'Times New Roman', serif;
 }
 
-body {
+html,
+body,
+#root,
+main {
+  height: 100%;
   margin: 0;
 }
 
-main {
-  padding: 2rem;
+body {
+  overflow: hidden;
 }
