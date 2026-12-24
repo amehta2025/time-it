@@ -63,6 +63,8 @@ function fails(input: unknown, message: string, id?: string) {
   const parsed = parsePlay(input)
   if (parsed.ok) throw new Error('Expected an invalid play')
   const problem = parsed.problems[0]
+  expect(problem.code).toMatch(/^[a-z-]+$/)
+  expect(problem.where.length).toBeGreaterThan(0)
   expect(problem.level).toBe('error')
   expect(problem.message).toBe(message)
   expect(problem.player).toBe(id)
@@ -83,9 +85,9 @@ it.each([
 ] as const)('rejects play error %#', (input, message) => { fails(input, message) })
 
 it.each([
-  [player({ label: 'LONG' }), 'LONG: Use 1 to 3 characters for the label.', 'qb'],
-  [player({ id: 'ball' }), 'QB: The name "ball" is reserved for the ball.', 'ball'],
-  [player({ id: 'a!' }), 'QB: Use 1 to 16 letters, digits, underscores or hyphens for the player ID.', 'a!'],
+  [player({ label: 'LONG' }), 'Player 1: Use 1 to 3 characters for the label.', 'qb'],
+  [player({ id: 'ball' }), 'QB: The name "ball" is reserved for the ball.', undefined],
+  [player({ id: 'a!' }), 'QB: Use 1 to 16 letters, digits, underscores or hyphens for the player ID.', undefined],
   [player({ id: 'x' }), 'X: Another player already uses this ID.', 'x'],
   [events(pass), 'X: Start with a snap before a throw or handoff.', 'x'],
   [events(snap, snap), 'QB: The snap can only be the first event.', 'qb'],
@@ -109,7 +111,7 @@ it.each([
   [actions({ ...run, path: [] }), 'A run needs 1 to 200 path points.'],
   [actions({ ...run, path: Array(201).fill(point) }), 'A run needs 1 to 200 path points.'],
   [actions({ ...run, stroke: { points: [] } }), 'A stroke needs 2 to 2000 samples.'],
-  [actions({ ...run, route: { name: 'unknown' } }), 'Check the value of name.'],
+  [actions({ ...run, route: { name: 'unknown' } }), 'Choose flat, slant, out, in, curl, comeback, corner, post, wheel, drag or go.'],
   [actions({ ...run, speed: 12 }), 'Run speed must be 1 to 11 yards per second.'],
   [actions({ ...run, at: -11 }), 'Start at or after 10 seconds before the snap.'],
   [actions({ do: 'wait', for: 0 }), 'Duration must be over 0 and at most 20 seconds.'],
@@ -131,4 +133,25 @@ it('detects a cycle through a second follow target and names the offending step'
   expect(fails(play, 'QB: Following CB creates a loop.', 'qb')).toMatchObject({
     code: 'follow-loop', where: ['players', 0, 'actions', 1, 'target'],
   })
+})
+
+it.each(['throw', 'handoff'])('locates a missing %s receiver after the snap', type => {
+  const input = events(snap, { type, at: 1, to: 'missing' })
+  expect(fails(input, 'QB: Choose a receiver in this play.', 'qb')).toMatchObject({
+    code: 'missing-recipient', where: ['ball', 'events', 1, 'to'],
+  })
+})
+
+it('locates the duplicate by array index even when labels match', () => {
+  const problem = fails({ ...example, players: [qb, qb] }, 'QB: Another player already uses this ID.', 'qb')
+  expect(problem).toMatchObject({ code: 'duplicate-id', where: ['players', 1, 'id'] })
+})
+
+it('reports every unexpected key at its own location', () => {
+  const parsed = parsePlay(player({ extra: 1, other: true }))
+  if (parsed.ok) throw new Error('Unknown keys passed')
+  expect(parsed.problems).toStrictEqual(['extra', 'other'].map(key => ({
+    level: 'error', code: 'invalid-field', where: ['players', 0, key], player: 'qb',
+    message: 'QB: Remove the unknown field "' + key + '".',
+  })))
 })

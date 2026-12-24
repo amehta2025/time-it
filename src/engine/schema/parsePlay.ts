@@ -47,6 +47,11 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
     ? 'Use 1 to 64 lowercase letters, digits or hyphens for the play ID.'
     : 'Use 1 to 16 letters, digits, underscores or hyphens for the player ID.'
   else if (field === 'name' && where.length === 1) message = 'Use 1 to 60 characters for the play name.'
+  else if (field === 'team') message = 'Choose offense or defense.'
+  else if (field === 'role') message = 'Choose QB, RB, FB, WR, TE, OL, DL, LB, CB or S.'
+  else if (field === 'name' && where.includes('route')) {
+    message = 'Choose flat, slant, out, in, curl, comeback, corner, post, wheel, drag or go.'
+  }
   else if (field === 'label') message = 'Use 1 to 3 characters for the label.'
   else if (field === 'why' || field === 'job') message = 'Use 1 to 90 characters for ' + field + '.'
   else if (field === 'actions') message = 'Choose a list of actions or leave the job undecided with null.'
@@ -62,6 +67,11 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
     ? 'Use numbers for both offset coordinates.' : 'Keep both coordinates on the field.'
   else if (field === 'do') message = 'Choose run, wait, follow, block or guard.'
   else if (field === 'type') message = 'Choose snap, handoff or throw.'
+  if (where[0] === 'players' && typeof where[1] === 'number') {
+    const fallback = 'Player ' + (where[1] + 1)
+    if (!player?.label || field === 'label') player = { ...player, label: fallback }
+    if (field === 'id') player = { label: player.label }
+  }
   return error('invalid-field', where, message, player)
 }
 
@@ -81,7 +91,13 @@ export function parsePlay(input: unknown): Result {
     input = migrate(input)
   }
   const result = playSchema.safeParse(input)
-  if (!result.success) return { ok: false, problems: result.error.issues.map(i => shapeError(input, i)) }
+  if (!result.success) {
+    const problems = result.error.issues.flatMap(issue => {
+      if (issue.code !== 'unrecognized_keys') return shapeError(input, issue)
+      return issue.keys.map(key => shapeError(input, { ...issue, keys: [key] }))
+    })
+    return { ok: false, problems }
+  }
   const play = result.data
   const problems = validate(play)
   return problems.length ? { ok: false, problems } : { ok: true, play }
@@ -93,7 +109,7 @@ function validate(play: Play) {
   const follows = new Map<string, Set<string>>()
   play.players.forEach((p, i) => {
     const id = ['players', i, 'id']
-    if (p.id === 'ball') problems.push(error('reserved-id', id, 'The name "ball" is reserved for the ball.', p))
+    if (p.id === 'ball') problems.push(error('reserved-id', id, 'The name "ball" is reserved for the ball.', { label: p.label }))
     if (roster.has(p.id)) problems.push(error('duplicate-id', id, 'Another player already uses this ID.', p))
     roster.set(p.id, p)
     if (offensiveRoles.has(p.role) !== (p.team === 'offense')) {
