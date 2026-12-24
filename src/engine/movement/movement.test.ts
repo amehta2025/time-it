@@ -86,6 +86,47 @@ describe('why Dagger works', () => {
   })
 })
 
+describe('the line', () => {
+  const line = { LT: 'LE', LG: 'LDT', C: 'LDT', RG: 'RDT', RT: 'RE' } as const
+  const blockers = Object.keys(line) as (keyof typeof line)[]
+  it('stays between the rushers and the quarterback until the throw', () => {
+    for (let t = 1.2; t < events.throw; t += 0.1) {
+      for (const id of blockers) {
+        const at = `${id} at ${t.toFixed(1)}`
+        expect(gap(t, id, line[id]), at).toBeLessThan(1.6)
+        expect(gap(t, id, 'QB'), at).toBeLessThan(gap(t, line[id], 'QB'))
+        expect(stateAt(play, t)[id].push, at).toBeGreaterThan(0.5)
+      }
+    }
+  })
+  it('keeps working instead of standing still', () => {
+    for (const id of blockers) {
+      let moved = 0
+      for (let t = 1.2; t < events.catch; t += 0.05) {
+        const [a, b] = [stateAt(play, t)[id], stateAt(play, t + 0.05)[id]]
+        moved += Math.hypot(b.x - a.x, b.y - a.y)
+      }
+      expect(moved, id).toBeGreaterThan(1.5)
+    }
+  })
+  it('never twitches: a head changes direction only a few times', () => {
+    for (const id of blockers) {
+      let [last, flips] = [0, 0]
+      for (const t of times) {
+        const d = stateAt(play, t + 1 / 60)[id].looking - stateAt(play, t)[id].looking
+        if (Math.abs(d) < 1e-4) continue
+        if (d * last < 0) flips++
+        last = d
+      }
+      expect(flips, id).toBeLessThan(15)
+    }
+  })
+  it('never puts two linemen in the same spot', () => {
+    const trench = [...blockers, 'LE', 'LDT', 'RDT', 'RE', 'QB'] as const
+    for (const t of times) trench.forEach((a, i) => trench.slice(i + 1).forEach((b) => expect(gap(t, a, b), `${a} ${b} at ${t.toFixed(2)}`).toBeGreaterThan(0.65)))
+  })
+})
+
 describe('the ball', () => {
   it('goes from the center to the quarterback to X, without jumping', () => {
     expect(ballAt(play, 0).heldBy).toBe('C')

@@ -10,7 +10,7 @@ const RECEIVERS = ['X', 'H', 'Y', 'Z', 'RB'] as const
 type Job =
   | { kind: 'deep'; home: Vec; from: number; to: number }
   | { kind: 'short'; home: Vec }
-  | { kind: 'rush'; blocker: PlayerId }
+  | { kind: 'rush' }
 
 /** Cover 3: three players split the deep field, four take the short areas, four rush. */
 export const COVER_3: Record<DefenderId, Job> = {
@@ -21,21 +21,16 @@ export const COVER_3: Record<DefenderId, Job> = {
   WLB: { kind: 'short', home: { x: -5, y: 9 } },
   MLB: { kind: 'short', home: { x: 4, y: 9 } },
   SS: { kind: 'short', home: { x: 13, y: 8 } },
-  LE: { kind: 'rush', blocker: 'LT' },
-  LDT: { kind: 'rush', blocker: 'LG' },
-  RDT: { kind: 'rush', blocker: 'RG' },
-  RE: { kind: 'rush', blocker: 'RT' },
+  LE: { kind: 'rush' },
+  LDT: { kind: 'rush' },
+  RDT: { kind: 'rush' },
+  RE: { kind: 'rush' },
 }
 
-/** Where a defender wants to be right now. */
+/** Where a defender in coverage wants to be right now. Rushers are in trenches.ts. */
 export function wants(id: DefenderId, me: Vec, seen: Seen): Vec {
   const job = COVER_3[id]
-  if (job.kind === 'rush') {
-    // Pressed against his blocker, on the far side from the quarterback.
-    const man = seen[job.blocker]
-    const d = distance(man, seen.QB) || 1
-    return { x: man.x + ((man.x - seen.QB.x) / d) * 1.15, y: man.y + ((man.y - seen.QB.y) / d) * 1.15 }
-  }
+  if (job.kind === 'rush') return me
   if (job.kind === 'deep') {
     // Rule one of Cover 3: never let anyone behind you. Stay above the deepest player in your third.
     const inside = RECEIVERS.map((r) => seen[r]).filter((r) => r.x > job.from && r.x < job.to && r.y > 2 && r.vy > 5 && r.vy > 3 * Math.abs(r.vx))

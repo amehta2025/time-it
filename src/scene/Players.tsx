@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
-import { BoxGeometry, type BufferGeometry, type Group, LatheGeometry, MathUtils, type Mesh, SphereGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, type BufferGeometry, CapsuleGeometry, type Group, LatheGeometry, MathUtils, type Mesh, SphereGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ballAt, DEFENDER_IDS, eventsOf, PLAYER_IDS, stateAt, type AnyPlayerId } from '../engine'
 import { useStore } from '../store'
@@ -19,6 +19,12 @@ function bodyShape(): BufferGeometry {
   const body = new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 20)
   const shoulders = new SphereGeometry(1, 20, 12).scale(0.6, 0.23, 0.31).translate(0, 1.29, 0)
   return mergeGeometries([body, shoulders])
+}
+
+/** Two arms reaching forward. Only players who are blocking put them up. */
+function armShape(): BufferGeometry {
+  const arm = (side: number) => new CapsuleGeometry(0.085, 0.42, 4, 10).rotateX(Math.PI / 2).rotateY(side * 0.22).translate(side * 0.36, 1.24, -0.42)
+  return mergeGeometries([arm(-1), arm(1)])
 }
 
 /** The bars on the front of the helmet, so you can always tell where he looks. */
@@ -49,7 +55,7 @@ function letterShape(id: string): BufferGeometry {
   return pen.geometry().rotateX(Math.PI / 2)
 }
 
-interface Piece { group: Group | null; body: Group | null; head: Group | null; letter: Mesh | null }
+interface Piece { group: Group | null; body: Group | null; head: Group | null; arms: Group | null; letter: Mesh | null }
 
 /** All 22 players and the ball. Every position comes from the engine. */
 export function Players() {
@@ -71,6 +77,7 @@ export function Players() {
       body: bodyShape(),
       head: new SphereGeometry(0.27, 20, 16).scale(1, 1.02, 1.08),
       visor: visorShape(),
+      arms: armShape(),
       shadow: shadowShape(),
       ring: loop.geometry(),
       ball: new SphereGeometry(1, 16, 10).scale(0.17, 0.17, 0.3),
@@ -110,14 +117,20 @@ export function Players() {
       piece.body.visible = tall > 0.02
       piece.body.scale.set(1.12, 1.12 * Math.max(0.01, tall), 1.12)
       piece.body.rotation.set(0, -s.facing, 0)
-      // Runners lean forward. Only the pose changes, never the position.
-      piece.body.rotateX(-0.2 * Math.min(1, s.speed / 8))
+      // Runners and blockers lean forward. Only the pose changes, never the position.
+      piece.body.rotateX(-0.2 * Math.min(1, s.speed / 8) - 0.24 * s.push)
+      if (piece.arms) {
+        piece.arms.visible = s.push > 0.05
+        piece.arms.scale.set(1, 1, Math.max(0.05, s.push))
+      }
       piece.head.rotation.y = -(s.looking - s.facing)
       if (piece.letter) {
         const far = camera.position.distanceTo(piece.group.position)
-        piece.letter.visible = id !== who && rise > 0.6
+        // Right next to the camera a letter would fill the screen.
+        const room = MathUtils.smoothstep(far, 6.5, 9)
+        piece.letter.visible = id !== who && rise > 0.6 && room > 0.02
         piece.letter.quaternion.copy(camera.quaternion)
-        piece.letter.scale.setScalar(Math.max(0.55, Math.min(2.2, far * 0.034)) / size)
+        piece.letter.scale.setScalar(room * Math.max(0.55, Math.min(2.2, far * 0.034)) / size)
       }
     }
     const man = everyone[who]
@@ -143,7 +156,7 @@ export function Players() {
     }
   })
 
-  const track = (id: AnyPlayerId) => (pieces.current[id] ??= { group: null, body: null, head: null, letter: null })
+  const track = (id: AnyPlayerId) => (pieces.current[id] ??= { group: null, body: null, head: null, arms: null, letter: null })
   return (
     <group ref={all} visible={false} key={play.id}>
       <mesh ref={ring} geometry={kit.ring} material={kit.ringInk} renderOrder={-5} frustumCulled={false} />
@@ -156,6 +169,10 @@ export function Players() {
             <group ref={(g) => void (track(id).body = g)}>
               <mesh geometry={kit.body} material={skin} />
               <mesh geometry={kit.body} material={kit.outline} />
+              <group visible={false} ref={(g) => void (track(id).arms = g)}>
+                <mesh geometry={kit.arms} material={skin} />
+                <mesh geometry={kit.arms} material={kit.outline} />
+              </group>
               <group position={[0, HEAD, 0]} ref={(g) => void (track(id).head = g)}>
                 <mesh geometry={kit.head} material={skin} />
                 <mesh geometry={kit.head} material={kit.outline} />

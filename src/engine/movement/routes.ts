@@ -84,13 +84,9 @@ export function trackFor(play: Play, id: PlayerId): Track {
         samples.push({ ...here, t: now, speed: 0, dir: 0 })
         break
       }
-      case 'pass-block': {
-        // Step back quickly into position, then slowly give ground.
-        const out = Math.sign(spot.x) * (Math.abs(spot.x) > 3 ? 1.1 : 0.35)
-        go([here, { x: here.x + out, y: here.y - 2 }], { ...body, top: 3.4 }, true)
-        go([here, { x: here.x + out * 0.3, y: here.y - 1.6 }], { ...body, top: 0.45 }, true)
+      case 'pass-block':
+        // Blocking depends on the man in front of him, so trenches.ts works it out.
         break
-      }
       case 'drop':
         go([here, { x: here.x, y: here.y - step.steps * 0.95 }], body, true)
         break

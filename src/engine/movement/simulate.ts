@@ -1,8 +1,9 @@
 import { PLAYER_IDS, type Play, type PlayerId } from '../schema/play'
-import { BODIES, DEFENDER_IDS, DEFENSE, type AnyPlayerId, type DefenderId } from './alignment'
-import { COVER_3, wants, type Seen } from './coverage'
-import { angleTo, at, distance, lerp, turn, type Vec } from './path'
+import { BODIES, DEFENDER_IDS, DEFENSE, OFFENSE, type AnyPlayerId, type DefenderId } from './alignment'
+import { wants, type Seen } from './coverage'
+import { angleTo, at, distance, lerp, turn, type Sample, type Vec } from './path'
 import { trackFor, type Track } from './routes'
+import { fight, FOUR_MAN_RUSH, REACH } from './trenches'
 
 export interface PlayerState extends Vec {
   /** Body direction in radians. 0 is downfield, positive turns toward +x. */
@@ -11,6 +12,8 @@ export interface PlayerState extends Vec {
   looking: number
   /** Yards per second. */
   speed: number
+  /** How hard he is blocking or being blocked, from 0 to 1. */
+  push: number
 }
 export type Everyone = Record<AnyPlayerId, PlayerState>
 
@@ -26,6 +29,7 @@ export interface Events {
 }
 export interface BallState extends Vec { height: number; heldBy: AnyPlayerId | null }
 
+type Rush = Partial<Record<DefenderId, Sample[]>>
 interface Simulation { frames: Everyone[]; events: Events; tracks: Record<PlayerId, Track> }
 
 const DT = 1 / 60
@@ -49,8 +53,22 @@ export const airTime = (yards: number) => 0.1 + 0.046 * yards
 const toward = (from: number, to: number, most: number) => from + Math.max(-most, Math.min(most, turn(from, to)))
 const isDefender = (id: AnyPlayerId): id is DefenderId => (DEFENDER_IDS as readonly string[]).includes(id)
 
+/** Everyone whose path doesn't depend on the coverage: the offense and the four rushers. */
 function tracksFor(play: Play) {
-  return Object.fromEntries(PLAYER_IDS.map((id) => [id, trackFor(play, id)])) as Record<PlayerId, Track>
+  const tracks = Object.fromEntries(PLAYER_IDS.map((id) => [id, trackFor(play, id)])) as Record<PlayerId, Track>
+  const spots = { ...OFFENSE[play.formation], ...DEFENSE[play.defense] }
+  const rush: Rush = {}
+  for (const [id, samples] of Object.entries(fight(FOUR_MAN_RUSH, spots, (t) => at(tracks.QB.samples, t))) as [AnyPlayerId, Sample[]][]) {
+    if (isDefender(id)) rush[id] = samples
+    else if (play.assignments[id].steps[0].do === 'pass-block') tracks[id].samples = samples
+  }
+  return { tracks, rush }
+}
+
+/** Who a lineman or rusher is fighting. */
+function opponent(id: AnyPlayerId): AnyPlayerId | undefined {
+  const battle = FOUR_MAN_RUSH.find((b) => b.rusher === id || (b.blockers as AnyPlayerId[]).includes(id))
+  return battle && (battle.rusher === id ? battle.blockers[0] : battle.rusher)
 }
 
 /** When each receiver would catch it: 7 yards past his cut, or 20 yards into a route with no cut. */
@@ -67,7 +85,7 @@ function catchTime({ samples, line, cut, start }: Track): number {
 }
 
 /** Moves the defenders one small step at a time, because they react to what the offense does. */
-function defend(play: Play, tracks: Record<PlayerId, Track>, until: number, events?: Events) {
+function defend(play: Play, tracks: Record<PlayerId, Track>, rush: Rush, until: number, events?: Events) {
   const spots = DEFENSE[play.defense]
   const now = Object.fromEntries(DEFENDER_IDS.map((id) => [id, { ...spots[id], vx: 0, vy: 0 }])) as Record<DefenderId, Vec & { vx: number; vy: number }>
   const frames: Record<DefenderId, Vec & { vx: number; vy: number }>[] = []
@@ -84,9 +102,15 @@ function defend(play: Play, tracks: Record<PlayerId, Track>, until: number, even
     ) as Seen
     for (const id of DEFENDER_IDS) {
       const me = now[id]
+      const path = rush[id]
+      if (path) {
+        const s = at(path, t + DT)
+        Object.assign(me, { x: s.x, y: s.y, vx: Math.sin(s.dir) * s.speed, vy: Math.cos(s.dir) * s.speed })
+        continue
+      }
       const body = BODIES[id]
       let goal = wants(id, me, seen)
-      if (events && landing && COVER_3[id].kind !== 'rush' && t > events.throw + 0.35 && distance(me, landing) < 16) {
+      if (events && landing && t > events.throw + 0.35 && distance(me, landing) < 16) {
         goal = t < events.catch ? landing : at(tracks[events.target].samples, t)
       }
       if (t < REACTION) goal = me
@@ -106,11 +130,11 @@ function defend(play: Play, tracks: Record<PlayerId, Track>, until: number, even
   return frames
 }
 
-function plan(play: Play, tracks: Record<PlayerId, Track>): Events {
+function plan(play: Play, tracks: Record<PlayerId, Track>, rush: Rush): Events {
   const read = play.assignments.QB.steps.find((s) => s.do === 'read')
   if (!read || read.do !== 'read') throw new Error(`${play.name}: the quarterback has nobody to throw to`)
   const times = read.order.map((id) => ({ id, t: catchTime(tracks[id]) }))
-  const defenders = defend(play, tracks, Math.max(...times.map((x) => x.t)))
+  const defenders = defend(play, tracks, rush, Math.max(...times.map((x) => x.t)))
   const room = ({ id, t }: { id: PlayerId; t: number }) => {
     const spot = at(tracks[id].samples, t)
     const straight = tracks[id].cut === undefined
@@ -130,9 +154,9 @@ function plan(play: Play, tracks: Record<PlayerId, Track>): Events {
 }
 
 function simulate(play: Play): Simulation {
-  const tracks = tracksFor(play)
-  const events = plan(play, tracks)
-  const defenders = defend(play, tracks, events.end, events)
+  const { tracks, rush } = tracksFor(play)
+  const events = plan(play, tracks, rush)
+  const defenders = defend(play, tracks, rush, events.end, events)
   const read = play.assignments.QB.steps.find((s) => s.do === 'read')
   const order = read?.do === 'read' ? read.order : []
   const frames: Everyone[] = []
@@ -151,7 +175,11 @@ function simulate(play: Play): Simulation {
       const facing = before ? toward(before.facing, body, BODY_TURN * DT) : body
       const wanted = facing + Math.max(-NECK, Math.min(NECK, turn(facing, head)))
       const looking = before ? toward(before.looking, wanted, HEAD_TURN * DT) : wanted
-      frame[id] = { x: here.x, y: here.y, facing, looking, speed: moving.speed }
+      const foe = opponent(id)
+      const fighting = foe && (isDefender(id) || !tracks[id].line.length)
+      // Full strength at arm's length, nothing once they are a yard further apart.
+      const push = fighting ? Math.max(0, Math.min(1, (REACH + 1 - distance(here, spot(foe))) / 0.8)) : 0
+      frame[id] = { x: here.x, y: here.y, facing, looking, speed: moving.speed, push }
     }
     frames.push(frame)
   }
@@ -164,8 +192,9 @@ interface Scene { events: Events; ball: BallState; spot: (id: AnyPlayerId) => Ve
 function aim(id: AnyPlayerId, t: number, here: Vec, moving: { speed: number; dir: number }, scene: Scene): { body: number; head: number } {
   const { events, ball, spot, track, order } = scene
   if (isDefender(id)) {
-    const job = COVER_3[id]
-    if (job.kind === 'rush') return { body: angleTo(here, spot('QB')), head: angleTo(here, spot('QB')) }
+    const foe = opponent(id)
+    // A rusher squares up to his blocker but keeps his eyes on the quarterback.
+    if (foe) return { body: angleTo(here, spot(foe)), head: angleTo(here, spot('QB')) }
     const watching = angleTo(here, ball)
     // Backpedal while drifting back slowly. Turn and run when he has to go.
     const backing = Math.cos(moving.dir) > 0.2 && moving.speed < 5.5
@@ -181,10 +210,9 @@ function aim(id: AnyPlayerId, t: number, here: Vec, moving: { speed: number; dir
     return { body: at * 0.6, head: at }
   }
   if (!track?.line.length) {
-    // Blockers face the man in front of them.
-    const man = DEFENDER_IDS.map(spot).reduce((a, b) => (distance(a, here) < distance(b, here) ? a : b))
-    const look = angleTo(here, man)
-    return { body: look * 0.6, head: look }
+    const foe = opponent(id)
+    const look = foe ? angleTo(here, spot(foe)) : 0
+    return { body: look, head: look }
   }
   const body = t < track.start || moving.speed < 0.4 ? 0 : moving.dir
   const wantsBall = track.cut === undefined ? t > events.throw : t > track.cut - LOOK_EARLY
@@ -231,6 +259,7 @@ export function stateAt(play: Play, t: number): Everyone {
       facing: p.facing + turn(p.facing, q.facing) * u,
       looking: p.looking + turn(p.looking, q.looking) * u,
       speed: p.speed + (q.speed - p.speed) * u,
+      push: p.push + (q.push - p.push) * u,
     }
   }
   return out

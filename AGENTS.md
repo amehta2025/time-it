@@ -84,6 +84,7 @@ stateAt(play, t): Record<PlayerId, {
   facing: number;         // body direction, radians, 0 = downfield, positive = toward +x
   looking: number;        // head direction, same convention
   speed: number;          // yards per second
+  push: number;           // how hard he is blocking or being blocked, 0 to 1
 }>
 ```
 
