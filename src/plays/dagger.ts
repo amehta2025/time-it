@@ -2,7 +2,7 @@ import type { PlayInput } from '../engine'
 
 const passBlock = {
   job: 'Keep your defender away from the quarterback.',
-  why: 'The dig takes time to open, so the throw needs time too.',
+  why: 'X needs time to get open, so the quarterback does too.',
   steps: [{ do: 'pass-block' as const }],
 }
 
@@ -14,17 +14,17 @@ export const dagger: PlayInput = {
   assignments: {
     X: {
       job: 'Run 15 yards, then cut inside.',
-      why: "You're filling the space the slot just cleared.",
+      why: "You're filling the space H just cleared.",
       steps: [{ do: 'route', route: 'dig', depth: 15 }],
     },
     H: {
       job: 'Sprint straight up the field.',
-      why: 'You pull the deep safety away from the dig.',
+      why: 'You pull the deep safety away from X.',
       steps: [{ do: 'route', route: 'seam' }],
     },
     Y: {
       job: 'Run a short route across to the left.',
-      why: 'You tempt the linebackers to step up, away from the dig.',
+      why: 'You tempt the linebackers to step up, away from X.',
       steps: [{ do: 'route', route: 'drag', depth: 5, side: 'left' }],
     },
     Z: {
