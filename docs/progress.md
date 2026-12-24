@@ -11,8 +11,8 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | ID | Task | Round | Depends on | Status | Blockers | PR |
 |---|---|---|---|---|---|---|
 | T0 | Specification | 0 | — | merged | — | #5, #6 |
-| T1 | Schema | 1 | T0 | not started | T0 | — |
-| T2 | Browser tests | 1 | T0 | not started | T0 | — |
+| T1 | Schema | 1 | T0 | in progress | — | — |
+| T2 | Browser tests | 1 | T0 | in progress | — | — |
 | T3 | Movement | 2 | T1 | not started | T1 | — |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
 | T5 | Ball engine | 3 | T3 | not started | T3 | — |
@@ -173,14 +173,14 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 
 ## Operating model
 
-The repo owner has authorised autonomous execution through T20. The orchestrator runs tasks as Orca workers, each in its own branch and worktree, synchronised with `main` before work starts. No two workers share a working directory.
+The repo owner has authorised autonomous execution through T20. Two long-running agents keep the task assignments the repo owner gave them. The orchestrator coordinates them, arranges cross-reviews and merges. Every task uses its own branch and worktree, synchronised with `main` before work starts. No two agents share a working directory.
 
 | Agent | Tasks |
 |---|---|
-| Codex (engine, algorithms, infrastructure) | T1, T2, T3, T5, T6, T7, T8, T10, T12, T14, T19, T20 |
-| Claude Code (UI, design, interaction) | T4, T9, T11, T13, T15, T16, T17, T18 |
+| Engine and infrastructure agent (Codex) | T1, T3, T5, T7, T9, T12, T14, T17, T19 |
+| Frontend and product agent (Claude Code) | T2, T4, T6, T8, T10, T11, T13, T15, T16, T18, T20 |
 
-Every implementation PR is reviewed by the other agent: Codex work by a Claude reviewer, Claude work by a Codex reviewer. Findings go back to the implementing worker, then the checks repeat.
+Every implementation PR is reviewed by a fresh reviewer of the other kind: Codex work by a Claude reviewer, Claude work by a Codex reviewer. Findings go back to the implementing agent, then the checks repeat. Implementing agents open PRs and report them to the orchestrator; they do not merge.
 
 ### Merge rules
 
@@ -209,3 +209,4 @@ Anything else is escalated to the repo owner.
 
 - 2026-12-24 · T0 opened as #5.
 - 2026-12-24 · #5 merged. Approved decisions and operating model recorded in #6. Round 1 (T1, T2) starts.
+- 2026-12-24 · Agent table corrected to the repo owner's original assignments. T1 and T2 in progress.
