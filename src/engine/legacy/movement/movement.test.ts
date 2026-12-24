@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ballAt, DEFENDER_IDS, eventsOf, parsePlay, pathOf, PLAYER_IDS, stateAt, type AnyPlayerId } from '..'
-import { counter } from '../../plays/counter'
-import { dagger } from '../../plays/dagger'
-import { mesh } from '../../plays/mesh'
+import { counter } from '../../../plays/counter'
+import { dagger } from '../../../plays/dagger'
+import { mesh } from '../../../plays/mesh'
 import { BODIES, DEFENSE, OFFENSE } from './alignment'
 
 const play = parsePlay(dagger)

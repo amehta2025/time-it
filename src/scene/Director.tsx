@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { type PerspectiveCamera, Vector3 } from 'three'
-import { PLAYER_IDS, stateAt } from '../engine'
+import { PLAYER_IDS, stateAt } from '../engine/legacy'
 import { PANEL_HEIGHT, useStore } from '../store'
 import { FOCUS_FIRST, pagePose, place, playerPose, sidelinePose, type Pose } from './cameras'
 import { mist } from './ink'

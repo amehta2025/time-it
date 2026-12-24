@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePlay, PlayError, PLAYER_IDS } from '../engine'
+import { parsePlay, PlayError, PLAYER_IDS } from '../engine/legacy'
 import { counter } from './counter'
 import { dagger } from './dagger'
 import { mesh } from './mesh'

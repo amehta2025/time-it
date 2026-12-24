@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { eventsOf, parsePlay, type Play, type PlayerId } from './engine'
+import { eventsOf, parsePlay, type Play, type PlayerId } from './engine/legacy'
 import { dagger } from './plays/dagger'
 
 export type View = 'page' | 'player' | 'sideline'

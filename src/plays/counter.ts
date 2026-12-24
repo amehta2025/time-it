@@ -1,4 +1,4 @@
-import type { PlayInput } from '../engine'
+import type { PlayInput } from '../engine/legacy'
 
 const downBlock = {
   job: 'Push your defender to the left.',

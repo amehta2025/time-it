@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { eventsOf, parsePlay, PLAYER_IDS, stateAt } from '../engine'
+import { eventsOf, parsePlay, PLAYER_IDS, stateAt } from '../engine/legacy'
 import { dagger } from '../plays/dagger'
 import { PANEL_HEIGHT } from '../store'
 import { FOCUS_FIRST, pagePose, place, playerPose, sidelinePose, type Pose, type Screen } from './cameras'

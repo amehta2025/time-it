@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, MotionConfig } from 'motion/react'
 import { useEffect } from 'react'
-import { momentOf, PLAYER_IDS } from '../engine'
+import { momentOf, PLAYER_IDS } from '../engine/legacy'
 import { PANEL_HEIGHT, useStore } from '../store'
 import { Timeline } from './Timeline'
 import './ui.css'

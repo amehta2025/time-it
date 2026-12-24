@@ -1,4 +1,4 @@
-import { DEFENDER_IDS, eventsOf, pathOf, PLAYER_IDS, stateAt, type Play, type PlayerId } from '../engine'
+import { DEFENDER_IDS, eventsOf, pathOf, PLAYER_IDS, stateAt, type Play, type PlayerId } from '../engine/legacy'
 import { textWidth, write } from './lettering'
 import { Pen, type Point } from './pen'
 

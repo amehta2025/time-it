@@ -1,4 +1,4 @@
-import type { PlayInput } from '../engine'
+import type { PlayInput } from '../engine/legacy'
 
 const passBlock = {
   job: 'Keep your defender away from the quarterback.',

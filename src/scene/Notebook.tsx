@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, Shape, ShapeGeometry } from 'three'
-import { PLAYER_IDS } from '../engine'
+import { PLAYER_IDS } from '../engine/legacy'
 import { useStore } from '../store'
 import { live, reducedMotion } from './live'
 import { drawPage } from './drawPage'
