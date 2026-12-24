@@ -51,7 +51,7 @@ Rules:
 - `ui/kit/` knows nothing about football.
 - Stay inside the folders your task names. If you need a change elsewhere, say so in the pull request instead of making it.
 - Shared files have one owner per round, listed in `docs/progress.md`. Do not edit a shared file you do not own.
-- Engine code is written only by engine tasks (T1, T3, T5, T6, T7, T10, T19). The owner approves every pull request that touches `src/engine/`.
+- Engine code is written only by the tasks that list `src/engine/` in their folders in `docs/progress.md`.
 
 ## Coordinates
 
@@ -101,8 +101,8 @@ The engine's interface (`parsePlay`, `checkPlay`, `stateAt`, `ballAt`, `eventsOf
 
 - One task, one branch, one worktree: branch `t<N>-<short-name>`, worktree `../time-it-t<N>`.
 - Never change another task's unmerged branch.
-- A task is done only when its pull request is merged into `main`. Only the owner merges.
-- Never weaken, skip or delete a test to make it pass. If a test is wrong, say so in the pull request and explain why.
+- A task is done only when its pull request is merged into `main`. The orchestrator merges under the rules in `docs/progress.md` ("Merge rules"); nobody else merges.
+- Never weaken, skip or delete a test to make it pass. Never claim a check ran on a real phone when it ran in an emulated browser. If a test is wrong, say so in the pull request and explain why.
 - When blocked, name the exact task or decision you are waiting for. Do not build a workaround.
 
 ## Before opening a pull request
