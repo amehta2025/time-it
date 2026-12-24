@@ -10,7 +10,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 
 | ID | Task | Round | Depends on | Status | Blockers | PR |
 |---|---|---|---|---|---|---|
-| T0 | Specification | 0 | — | in review | Owner approval | #5 |
+| T0 | Specification | 0 | — | merged | — | #5, #6 |
 | T1 | Schema | 1 | T0 | not started | T0 | — |
 | T2 | Browser tests | 1 | T0 | not started | T0 | — |
 | T3 | Movement | 2 | T1 | not started | T1 | — |
@@ -208,3 +208,4 @@ Anything else is escalated to the repo owner.
 ## Log
 
 - 2026-12-24 · T0 opened as #5.
+- 2026-12-24 · #5 merged. Approved decisions and operating model recorded in #6. Round 1 (T1, T2) starts.
