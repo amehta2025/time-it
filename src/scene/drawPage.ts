@@ -96,7 +96,7 @@ export function drawPage(play: Play): Drawing {
         const [dx, dy] = [(to.x - from.x) / far, (to.y - from.y) / far]
         const edge: Point = [from.x + dx * 1.2, from.y + dy * 1.2]
         if (id === 'QB') return [id, pen]
-        const stop: Point = [to.x + dx * 0.6, to.y + dy * 0.6]
+        const stop: Point = [to.x + dx * 1.3, to.y + dy * 1.3]
         pen.line([edge, stop], { width: 0.24, shake: 0.03 })
         pen.line([[stop[0] - 0.75, stop[1]], [stop[0] + 0.75, stop[1]]], { width: 0.24, shake: 0.03 })
       }
