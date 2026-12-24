@@ -1,6 +1,6 @@
 # Progress
 
-Owner of this file: the coordinator. Updated at every status change.
+Owner of this file: the orchestrator. Updated at every status change.
 
 A task is **merged** only when its pull request is merged into `main`. Nothing else counts as done.
 
@@ -10,9 +10,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 
 | ID | Task | Round | Depends on | Status | Blockers | PR |
 |---|---|---|---|---|---|---|
-| T0 | Specification | 0 | — | in review | Owner approval | #5 |
+| T0 | Specification | 0 | — | merged | — | #5, #6 |
 | T1 | Schema | 1 | T0 | not started | T0 | — |
-| T2 | Browser tests | 1 | T0 | not started | T0; owner approval for `@playwright/test` | — |
+| T2 | Browser tests | 1 | T0 | not started | T0 | — |
 | T3 | Movement | 2 | T1 | not started | T1 | — |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
 | T5 | Ball engine | 3 | T3 | not started | T3 | — |
@@ -36,7 +36,7 @@ A task starts only when every task it depends on is merged and its round has beg
 
 ## Shared files
 
-One owner per file per round. Anyone else who needs a change lists it in their pull request; the owner or the coordinator makes it after the owning task merges.
+One owner per file per round. Anyone else who needs a change lists it in their pull request; the file's owner or the orchestrator makes it after the owning task merges.
 
 | File | Owner |
 |---|---|
@@ -57,7 +57,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 
 ### T0 · Specification
 - **Folders:** `AGENTS.md`, `docs/`
-- **Done when:** the owner approves and merges `docs/spec.md`, `docs/progress.md` and the updated `AGENTS.md`.
+- **Done when:** the orchestrator merges, as authorised by the repo owner, `docs/spec.md`, `docs/progress.md` and the updated `AGENTS.md`.
 
 ### T1 · Schema
 - **Folders:** `src/engine/` (new `schema/` for version 1; legacy code moved to `src/engine/legacy/`). Mechanical import-path changes in `src/scene/`, `src/ui/`, `src/plays/`, `src/store.ts` to point at `engine/legacy`.
@@ -114,12 +114,12 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T9 · Example plays
 - **Folders:** `src/plays/`
 - **Delivers:** Dagger against Cover 3, Mesh and Counter written by hand in version 1, with defense authored explicitly, jobs and whys for all 11 offensive players.
-- **Acceptance:** each parses and has no `checkPlay` errors; the owner signs off on how each looks when played.
+- **Acceptance:** each parses and has no `checkPlay` errors; recordings of each play in page, player and sideline views are checked against the Dagger reference before merging.
 
 ### T10 · Migration
 - **Folders:** `src/engine/` (delete `legacy/`), `src/scene/`, `src/ui/`, `src/store.ts`, `src/App.tsx`, `src/main.tsx`
 - **Delivers:** the app running on the version 1 engine and plays; any player id and 1–30 players in scene and UI; the legacy engine and version 0 plays deleted; migration fixtures for version 1.
-- **Acceptance:** T2 smoke tests pass; screenshot changes are only those the owner approves; no file imports `legacy`; a play with 1 player and one with 30 both play.
+- **Acceptance:** T2 smoke tests pass; every screenshot change is shown old-beside-new in the PR and accepted by the reviewer and orchestrator; no file imports `legacy`; a play with 1 player and one with 30 both play.
 
 ### T11 · Player placement
 - **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
@@ -164,20 +164,48 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T19 · Drawing evaluation
 - **Folders:** `src/engine/` (stroke code), test fixtures
 - **Delivers:** a fixed set of at least 100 real strokes captured with T13, labelled; a test that reports tolerance and recognition accuracy; tuning to meet the targets.
-- **Acceptance:** 100 % of strokes within the §7 tolerance; recognition target agreed with the owner before tuning starts.
+- **Acceptance:** 100 % of strokes within the §7 tolerance; at least 90 % of labelled strokes recognised as their labelled route, and no defense stroke named.
 
 ### T20 · Production hardening
-- **Folders:** as agreed with the owner when the round starts.
+- **Folders:** any, listed in the PR. Shared files are all owned by T20 in round 11.
 - **Delivers:** performance on a mid-range phone, error boundaries, accessibility pass, reduced motion pass, deploy.
-- **Acceptance:** agreed with the owner when the round starts.
+- **Acceptance:** spec §5 phone budget measured in an emulated mid-range phone profile (reported as emulated); an error boundary keeps a broken play from blanking the app; keyboard and screen-reader pass on every screen; reduced-motion pass. Deploying to a hosting account is out of scope until the repo owner connects one.
 
-## Open questions for the owner
+## Operating model
 
-1. **Engine authorship.** `AGENTS.md` said the owner writes `src/engine/` by hand. T1, T3, T5, T6, T7, T10 and T19 are engine tasks. This spec lets engine tasks write engine code, with the owner approving every engine pull request. Confirm, or name which engine tasks you will write yourself.
-2. **Playwright** for T2 (see T2).
-3. **Version 0 plays are not migrated** (spec §4), because no user data exists in that format. Confirm.
-4. **The explanation field is named `why`**, matching the current play files and the "What's my job, and why?" question.
+The repo owner has authorised autonomous execution through T20. The orchestrator runs tasks as Orca workers, each in its own branch and worktree, synchronised with `main` before work starts. No two workers share a working directory.
+
+| Agent | Tasks |
+|---|---|
+| Codex (engine, algorithms, infrastructure) | T1, T2, T3, T5, T6, T7, T8, T10, T12, T14, T19, T20 |
+| Claude Code (UI, design, interaction) | T4, T9, T11, T13, T15, T16, T17, T18 |
+
+Every implementation PR is reviewed by the other agent: Codex work by a Claude reviewer, Claude work by a Codex reviewer. Findings go back to the implementing worker, then the checks repeat.
+
+### Merge rules
+
+The orchestrator merges a task PR only when all of these hold:
+
+- the task's dependencies are merged;
+- the diff stays inside the task's folders and shared-file ownership;
+- CI (lint, tests, build) passes;
+- a different agent reviewed it and every critical and high finding is resolved;
+- there are no merge conflicts;
+- user-authored data and current working behaviour are preserved;
+- visible changes were checked with screenshots or recordings;
+- it does not change product direction or add a paid external service.
+
+Anything else is escalated to the repo owner.
+
+### Decisions made by the repo owner (2026-12-24)
+
+1. Agents implement every engine task.
+2. `@playwright/test` is approved as a dev dependency (T2).
+3. Version 0 built-in plays are not migrated. Existing behaviour stays until the version 1 engine replaces it in T10.
+4. `actions: null` means not decided yet; `actions: []` means stays put on purpose.
+5. The explanation field is named `why`.
 
 ## Log
 
 - 2026-12-24 · T0 opened as #5.
+- 2026-12-24 · #5 merged. Approved decisions and operating model recorded in #6. Round 1 (T1, T2) starts.
