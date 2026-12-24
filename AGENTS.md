@@ -35,7 +35,7 @@ Rules:
 - `engine/` never imports React, Three.js or anything from `scene/` or `ui/`.
 - `scene/` and `ui/` never work out where a player should be. They ask the engine.
 - Stay inside the folders your ticket names. If you need a change elsewhere, say so in the pull request instead of making it.
-- **The owner writes `src/engine/` by hand.** Do not write or rewrite engine code unless the ticket says to. Reviewing it and pointing out problems is welcome.
+- Engine code comes with tests that would fail if the behaviour were wrong, and short comments that explain the maths.
 
 ## Coordinates
 
@@ -71,7 +71,7 @@ Plays store meaning, not paths. The engine turns "dig at 15 yards" into a path f
 }
 ```
 
-- `steps` run in order, so one player can do several things. The engine decides the paths and speeds.
+- `steps` run in order, so one player can do several things. The engine decides the paths and speeds. Every kind of step is listed in `src/engine/schema/play.ts`.
 - Every play has all 11 offensive players: `QB RB X H Y Z LT LG C RG RT`.
 - Every assignment has a `job` and a `why`, each one short sentence a new fan would understand.
 - Every play file is checked with Zod before the engine sees it. Error messages name the player and the problem.
@@ -91,6 +91,7 @@ Same play and same time always give the same answer.
 
 ## Look
 
+- The page is a **coach's notebook**: warm cream paper, slightly shaky black pen, a few smudges and handwritten notes in capitals.
 - Paper, ink and **one** accent color, used only for the selected player.
 - Flat view: X's, O's and route lines that look drawn by hand on a playbook page.
 - 3D view: simple pieces with a body, shoulders and a head that clearly turns. No faces, no realistic athletes.
