@@ -1,17 +1,17 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { DoubleSide, type PerspectiveCamera, Shape, ShapeGeometry } from 'three'
-import { drawDagger } from './drawDagger'
-import { DESK_COLOR, paperTexture } from './paper'
+import { Color, Shape, ShapeGeometry } from 'three'
+import { PLAYER_IDS } from '../engine'
+import { useStore } from '../store'
+import { live, reducedMotion } from './live'
+import { drawPage } from './drawPage'
+import { desk, mist, pageInk } from './ink'
+import { paperTexture } from './paper'
 import { Pen } from './pen'
 
 /** Page edges in field yards. Tall enough to fill a phone screen. */
 const PAGE = { left: -32, right: 29, bottom: -58, top: 72 }
-/** What must stay visible at every screen size: the play, the title and the notes. */
-const CONTENT = { width: 49, bottom: -28, top: 41 }
 const DRAW_SECONDS = 2.2
-
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function sheet() {
   const s = new Shape()
@@ -37,64 +37,81 @@ function binding() {
     pen.circle([PAGE.left + 1.7, y], 0.42, { width: 0.5, shake: 0 })
     pen.line([[PAGE.left + 1.7, y], [PAGE.left - 1.1, y + 0.7]], { width: 0.34, shake: 0.02 })
   }
-  return pen.geometry()
+  return pen
 }
 
-/** Straight down, far enough away to fit the content on any screen. */
-function PageCamera() {
-  const camera = useThree((s) => s.camera) as PerspectiveCamera
-  const size = useThree((s) => s.size)
-  const invalidate = useThree((s) => s.invalidate)
-  useEffect(() => {
-    const height = CONTENT.top - CONTENT.bottom
-    const visible = Math.max(height, (CONTENT.width * size.height) / size.width)
-    const middle = (CONTENT.top + CONTENT.bottom) / 2
-    camera.up.set(0, 0, -1)
-    camera.position.set(0, visible / 2 / Math.tan((camera.fov * Math.PI) / 360), -middle)
-    camera.lookAt(0, 0, -middle)
-    camera.updateProjectionMatrix()
-    invalidate()
-  }, [camera, size, invalidate])
-  return null
-}
+/** The routes are inked in this order when the page opens. */
+const ORDER = ['LT', 'LG', 'C', 'RG', 'RT', 'H', 'X', 'Y', 'Z', 'RB', 'QB'] as const
 
+/** The page itself. In 3D it becomes the field the players stand on. */
 export function Notebook() {
+  const play = useStore((s) => s.play)
   const invalidate = useThree((s) => s.invalidate)
+  const scene = useThree((s) => s.scene)
   const parts = useMemo(() => {
-    const { page, play } = drawDagger()
-    return { paper: sheet(), texture: paperTexture(), binding: binding(), page: page.geometry(), play: play.geometry(), length: play.length }
-  }, [])
+    const drawing = drawPage(play)
+    const layer = (pen: Pen) => ({ geometry: pen.geometry(), ink: pageInk(), length: pen.length })
+    return {
+      paper: sheet(),
+      texture: paperTexture(),
+      binding: layer(binding()),
+      field: layer(drawing.field),
+      beyond: layer(drawing.beyond),
+      marks: layer(drawing.marks),
+      routes: Object.fromEntries(PLAYER_IDS.map((id) => [id, layer(drawing.routes[id])])) as Record<(typeof PLAYER_IDS)[number], ReturnType<typeof layer>>,
+    }
+  }, [play])
+  const layers = useMemo(() => [parts.binding, parts.beyond, parts.field, ...Object.values(parts.routes), parts.marks], [parts])
+  const background = useMemo(() => new Color(), [])
   const started = useRef<number | null>(null)
 
-  useEffect(() => {
-    const { length: _length, ...owned } = parts
-    return () => Object.values(owned).forEach((part) => part.dispose())
-  }, [parts])
+  useEffect(
+    () => () => {
+      parts.paper.dispose()
+      parts.texture.dispose()
+      for (const layer of layers) {
+        layer.geometry.dispose()
+        layer.ink.dispose()
+      }
+    },
+    [parts, layers],
+  )
 
-  // The routes are inked in order when the page opens.
   useFrame(() => {
+    const { rise } = live
+    const { selected } = useStore.getState()
+    scene.background = background.copy(desk).lerp(mist.paper.value, Math.min(1, rise * 1.6))
+    parts.marks.ink.uniforms.fade.value = Math.min(1, rise * 2.2)
+    parts.beyond.ink.uniforms.fade.value = 1 - rise
+
     const now = performance.now() / 1000
     started.current ??= now + 0.35
-    const t = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started.current) / DRAW_SECONDS))
-    parts.play.setDrawRange(0, Math.floor((parts.length * t) / 3) * 3)
-    if (t < 1) invalidate()
+    const drawn = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started.current) / DRAW_SECONDS))
+    const total = ORDER.reduce((n, id) => n + parts.routes[id].length, 0)
+    let left = drawn * total
+    for (const id of ORDER) {
+      const { geometry, ink, length } = parts.routes[id]
+      geometry.setDrawRange(0, Math.floor(Math.max(0, Math.min(length, left)) / 3) * 3)
+      left -= length
+      // Page ink is bold. Standing next to it, thinner lines hide less.
+      ink.uniforms.slim.value = 1 - rise * 0.6
+      ink.uniforms.tint.value = id === selected ? rise : 0
+      ink.uniforms.fade.value = id === selected ? 0 : rise * 0.62
+    }
+    if (drawn < 1) invalidate()
   })
 
   return (
     <>
-      <color attach="background" args={[DESK_COLOR]} />
-      <PageCamera />
       {/* The page underneath, slightly crooked. */}
-      <mesh geometry={parts.paper} position={[0.7, -0.4, 0]} rotation={[0, -0.012, 0]}>
-        <meshBasicMaterial color="#e2dac6" />
+      <mesh geometry={parts.paper} position={[0.7, 0, 0]} rotation={[0, -0.012, 0]} renderOrder={-30}>
+        <meshBasicMaterial color="#e2dac6" depthTest={false} depthWrite={false} />
       </mesh>
-      <mesh geometry={parts.paper}>
-        <meshBasicMaterial map={parts.texture} />
+      <mesh geometry={parts.paper} renderOrder={-29}>
+        <meshBasicMaterial map={parts.texture} depthTest={false} depthWrite={false} />
       </mesh>
-      {[parts.binding, parts.page, parts.play].map((geometry, i) => (
-        <mesh key={geometry.uuid} geometry={geometry} position={[0, 0.02 + i * 0.01, 0]} frustumCulled={false}>
-          <meshBasicMaterial vertexColors side={DoubleSide} />
-        </mesh>
+      {layers.map(({ geometry, ink }, i) => (
+        <mesh key={geometry.uuid} geometry={geometry} material={ink} renderOrder={-28 + i} frustumCulled={false} />
       ))}
     </>
   )

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { drawDagger } from './drawDagger'
-import { defense, offense } from './fakePlay'
+import { parsePlay, PLAYER_IDS } from '../engine'
+import { dagger } from '../plays/dagger'
+import { drawPage } from './drawPage'
 import { textWidth, write } from './lettering'
 import { Pen } from './pen'
+
+const draw = () => drawPage(parsePlay(dagger))
+const points = (pen: Pen) => pen.geometry().attributes.position.array
 
 describe('the pen', () => {
   it('lays ink flat on the page, with downfield pointing away', () => {
@@ -16,11 +20,11 @@ describe('the pen', () => {
     }
   })
   it('draws the same page every time', () => {
-    expect(drawDagger().page.geometry().attributes.position.array).toEqual(drawDagger().page.geometry().attributes.position.array)
+    expect(points(draw().marks)).toEqual(points(draw().marks))
   })
   it('never makes a broken point', () => {
-    const { page, play } = drawDagger()
-    for (const pen of [page, play]) expect(pen.geometry().attributes.position.array.every(Number.isFinite)).toBe(true)
+    const { routes, ...rest } = draw()
+    for (const pen of [...Object.values(rest), ...Object.values(routes)]) expect(points(pen).every(Number.isFinite)).toBe(true)
   })
   it('can write every capital and digit', () => {
     for (const char of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345') {
@@ -32,7 +36,13 @@ describe('the pen', () => {
   })
 })
 
-it('puts 11 players on each side', () => {
-  expect(offense).toHaveLength(11)
-  expect(defense).toHaveLength(11)
+it('keeps every route on the page', () => {
+  const { routes } = draw()
+  for (const id of PLAYER_IDS) {
+    const p = points(routes[id])
+    for (let i = 0; i < p.length; i += 3) {
+      expect(Math.abs(p[i]), id).toBeLessThan(25)
+      expect(-p[i + 2], id).toBeLessThan(26.5)
+    }
+  }
 })

@@ -1,17 +1,23 @@
 import { Canvas } from '@react-three/fiber'
+import { useStore } from '../store'
+import { Director } from './Director'
 import { Notebook } from './Notebook'
+import { Players } from './Players'
 
 export function Scene() {
+  const flat = useStore((s) => s.view === 'page')
   return (
     <Canvas
       flat
       dpr={[1, 2]}
       frameloop="demand"
-      camera={{ fov: 28, near: 1, far: 600 }}
+      camera={{ fov: 28, near: 0.5, far: 900 }}
       role="img"
-      aria-label="A hand-drawn page from a coach's notebook showing the play Dagger against a Cover 3 defense."
+      aria-label={flat ? "A page from a coach's notebook showing the play Dagger. Pick a player to see his job." : 'The play in 3D.'}
     >
+      <Director />
       <Notebook />
+      <Players />
     </Canvas>
   )
 }
