@@ -72,6 +72,7 @@ const PAPER = new Color('#f3eee2')
 export class Pen {
   private position: number[] = []
   private color: number[] = []
+  private edge: number[] = []
   private index: number[] = []
   private rand: () => number
 
@@ -106,6 +107,7 @@ export class Pen {
       // Field (x, y) becomes [x, 0, -y] in the scene.
       this.position.push(x + nx, 0, -(y + ny), x - nx, 0, -(y - ny))
       this.color.push(tint.r, tint.g, tint.b, tint.r, tint.g, tint.b)
+      this.edge.push(1, -1)
       if (i > 0) {
         const k = start + i * 2
         this.index.push(k - 2, k - 1, k, k, k - 1, k + 1)
@@ -152,6 +154,8 @@ export class Pen {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3))
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3))
+    // Which side of the line a point is on, so a line can be drawn thinner later.
+    g.setAttribute('edge', new BufferAttribute(new Float32Array(this.edge), 1))
     g.setIndex(this.index)
     return g
   }

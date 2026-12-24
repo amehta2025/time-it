@@ -28,7 +28,7 @@ Ask before adding any other dependency. No UI component libraries.
 | `src/plays/` | Play files, data only | Types from `engine` |
 | `src/scene/` | Field, players, cameras | `engine`, `store.ts` |
 | `src/ui/` | Job card, timeline, buttons | `engine`, `store.ts` |
-| `src/store.ts` | Shared state: play, time, selected player, view | `engine` |
+| `src/store.ts` | Shared state: play, time, selected player, view | `engine`, `plays` |
 
 Rules:
 
@@ -96,6 +96,7 @@ Same play and same time always give the same answer.
 - Flat view: X's, O's and route lines that look drawn by hand on a playbook page.
 - 3D view: simple pieces with a body, shoulders and a head that clearly turns. No faces, no realistic athletes.
 - Never use gradients, glass panels, glows, neon, emoji or default rounded cards with shadows.
+- The flat page has no explanations. They appear only in the 3D view, one short line at a time.
 - Text is short and plain. Explain a football term the first time it appears.
 
 ## Motion
