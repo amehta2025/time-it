@@ -1,0 +1,183 @@
+# Progress
+
+Owner of this file: the coordinator. Updated at every status change.
+
+A task is **merged** only when its pull request is merged into `main`. Nothing else counts as done.
+
+Statuses: `not started` · `in progress` · `in review` · `changes requested` · `merged` · `blocked`
+
+## Tracker
+
+| ID | Task | Round | Depends on | Status | Blockers | PR |
+|---|---|---|---|---|---|---|
+| T0 | Specification | 0 | — | in review | Owner approval | #5 |
+| T1 | Schema | 1 | T0 | not started | T0 | — |
+| T2 | Browser tests | 1 | T0 | not started | T0; owner approval for `@playwright/test` | — |
+| T3 | Movement | 2 | T1 | not started | T1 | — |
+| T4 | UI kit | 2 | T2 | not started | T2 | — |
+| T5 | Ball engine | 3 | T3 | not started | T3 | — |
+| T6 | Stroke recognition | 3 | T1 | not started | Round 3 | — |
+| T7 | Player interactions | 4 | T3, T5 | not started | T5 | — |
+| T8 | Formations and editing | 4 | T1, T6 | not started | T6 | — |
+| T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
+| T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
+| T11 | Player placement | 6 | T4, T8, T10 | not started | T10 | — |
+| T12 | Persistence | 6 | T10 | not started | T10 | — |
+| T13 | Drawing | 7 | T6, T11 | not started | T11 | — |
+| T14 | Files and links | 7 | T12 | not started | T12 | — |
+| T15 | Player panel | 8 | T7, T13 | not started | T13 | — |
+| T16 | Ball editing | 9 | T5, T15 | not started | T15 | — |
+| T17 | Playbook | 9 | T4, T12, T14 | not started | T14 | — |
+| T18 | Sharing | 10 | T14, T17 | not started | T17 | — |
+| T19 | Drawing evaluation | 10 | T6, T13 | not started | T13 | — |
+| T20 | Production hardening | 11 | T1–T19 | not started | All | — |
+
+A task starts only when every task it depends on is merged and its round has begun. A round begins when the previous round is fully merged.
+
+## Shared files
+
+One owner per file per round. Anyone else who needs a change lists it in their pull request; the owner or the coordinator makes it after the owning task merges.
+
+| File | Owner |
+|---|---|
+| `AGENTS.md`, `docs/spec.md`, `docs/progress.md` | Coordinator, always |
+| `package.json`, `package-lock.json` | Only a task with an approved dependency, otherwise nobody. Round 1: T2. |
+| `.github/workflows/ci.yml`, `vite.config.ts`, `.oxlintrc.json`, `tsconfig*.json` | Round 1: T2. Round 11: T20. Otherwise the coordinator. |
+| `src/engine/index.ts` | Round 1: T1. Round 2: T3. Round 3: T5, and T6 may append one export line (second to merge rebases). Round 4: T7. Round 5: T10. Round 10: T19. |
+| `src/engine/schema/**` | T1. Afterwards changed only with a spec change. |
+| `src/store.ts` | Round 5: T10. Round 6: T11. Round 7: T13. Round 8: T15. Round 9: T16 (T17 lists its store changes and merges after T16). Round 11: T20. |
+| `src/App.tsx`, `src/main.tsx` | Round 5: T10. Round 6: T12 (autosave wiring only). Round 7: T14 (opening links only). Round 9: T17. Round 11: T20. |
+| `src/index.css`, `src/ui/ui.css` | Round 2: T4. Afterwards the task that owns `src/ui/` that round. |
+
+## Tasks
+
+Each task stays inside its folders. Acceptance criteria are checked by the coordinator independently, on the merged branch, before a task is marked merged.
+
+Every pull request also meets the checklist in `AGENTS.md`: build, lint and tests pass; works at 390 px with touch; visible changes come with a 10-second recording.
+
+### T0 · Specification
+- **Folders:** `AGENTS.md`, `docs/`
+- **Done when:** the owner approves and merges `docs/spec.md`, `docs/progress.md` and the updated `AGENTS.md`.
+
+### T1 · Schema
+- **Folders:** `src/engine/` (new `schema/` for version 1; legacy code moved to `src/engine/legacy/`). Mechanical import-path changes in `src/scene/`, `src/ui/`, `src/plays/`, `src/store.ts` to point at `engine/legacy`.
+- **Delivers:** the version 1 Zod schema and types (spec §4), field and time constants (§3), `Problem`, `parsePlay` with every parse-level check (§4 "Where each check lives") and the migration runner with no migrations yet.
+- **Acceptance:**
+  - The spec example parses.
+  - One failing test per parse-level rule, each asserting the exact message and the player it names.
+  - `actions: null` and `actions: []` both parse and stay distinct after parsing.
+  - Version 2 input fails with the "newer version" message.
+  - Legacy move changes no behaviour: every existing test passes unmodified.
+
+### T2 · Browser tests
+- **Folders:** `e2e/`, `package.json`, CI config, Playwright config.
+- **Needs approval:** `@playwright/test` as a dev dependency. It is the only way to drive real touch input and WebGL in a browser in CI. Vitest's browser mode needs it too.
+- **Delivers:** a browser test run in CI at 390 × 844 with touch; smoke tests for the current Watch flow (load, tap a player, play, scrub, sideline, back to page); reference screenshots of page, player and sideline views of Dagger at fixed times (spec §11).
+- **Acceptance:** tests pass three runs in a row in CI with no retries; screenshots are stable (fixed time, no animation in flight); a deliberate one-pixel-wide ink change makes the screenshot test fail.
+
+### T3 · Movement
+- **Folders:** `src/engine/` (new code only; `legacy/` untouched).
+- **Delivers:** `stateAt`, `pathOf`, the action half of `eventsOf`, `momentOf` and `checkPlay` for `run` and `wait`, with sequencing, `at`, pre-snap, play length, bodies per role, corner rounding and head rules (spec §4, §6).
+- **Acceptance:**
+  - Speed rises, falls into a cut and rises again on a dig; never constant over any half second of a run.
+  - The travelled line stays within `CUT_RADIUS` of the authored path.
+  - Head reaches a new target before the body.
+  - Each sequencing case in §4 has a test, including `starts-late` and joined runs keeping speed.
+  - Same play and time return identical numbers across repeated calls and fresh copies of the play.
+  - Performance budget in §5.
+
+### T4 · UI kit
+- **Folders:** `src/ui/kit/`, `src/ui/`, `src/index.css`, `src/ui/ui.css`.
+- **Delivers:** the components the current interface already uses (buttons, player picker chips, bottom panel, scrubber), moved into `ui/kit` with one set of style tokens (paper, ink, accent, font). `Overlay` and `Timeline` use them.
+- **Acceptance:** T2 screenshots unchanged; kit imports nothing from `store` or `engine`; 44 px touch targets; no new components that nothing uses.
+
+### T5 · Ball engine
+- **Folders:** `src/engine/`
+- **Delivers:** `ballAt`, the ball half of `eventsOf`, possession, snap flight, handoff, throw with catch-time solving, the ball rows of `checkPlay`, and the `handoff-timing` suggestion in `suggested` ("move the handoff to the first moment they are within reach").
+- **Acceptance:** catch time solves the §4 equation to within `DT`; each ball error code has a test; an errored event is skipped and reported, never thrown; the ball's height arc lands at hand height at the catch.
+
+### T6 · Stroke recognition
+- **Folders:** `src/engine/`
+- **Delivers:** `readStroke`, `setDepth`, and the `route-depth` suggestion (offer the nearest whole yard).
+- **Acceptance:** the two-way 0.5-yard tolerance in §7 holds on every test stroke; taps return `null`; defense strokes are never named; `setDepth` keeps the path after the break the same shape; recognition tests for every `RouteName`, drawn from both sides of the ball.
+
+### T7 · Player interactions
+- **Folders:** `src/engine/`
+- **Delivers:** `follow`, `block` and `guard`, the contact model with its constants written into spec §6, `engaged` and `push` in `PlayerState`.
+- **Acceptance:** man coverage trails by the reaction delay; an untargeted block engages the first rusher to arrive; guard ties go to array order; a follow chain resolves the same way every run; performance budget in §5 with all 22 players using these actions.
+
+### T8 · Formations and editing
+- **Folders:** `src/plays/` (formations), `src/editor/`
+- **Delivers:** formation data (offense and defense starts by label and role); editor operations (add, move, remove and relabel players; set role, job and why; add, change, reorder and remove actions; set ball events; apply a formation; rename a play); history with undo and redo (spec §8).
+- **Acceptance:** every operation has a test that the input play is unchanged afterwards (deep-frozen input); every operation's output passes `parsePlay`; removing a referenced player reports what it removed; undo then redo returns the identical object.
+
+### T9 · Example plays
+- **Folders:** `src/plays/`
+- **Delivers:** Dagger against Cover 3, Mesh and Counter written by hand in version 1, with defense authored explicitly, jobs and whys for all 11 offensive players.
+- **Acceptance:** each parses and has no `checkPlay` errors; the owner signs off on how each looks when played.
+
+### T10 · Migration
+- **Folders:** `src/engine/` (delete `legacy/`), `src/scene/`, `src/ui/`, `src/store.ts`, `src/App.tsx`, `src/main.tsx`
+- **Delivers:** the app running on the version 1 engine and plays; any player id and 1–30 players in scene and UI; the legacy engine and version 0 plays deleted; migration fixtures for version 1.
+- **Acceptance:** T2 smoke tests pass; screenshot changes are only those the owner approves; no file imports `legacy`; a play with 1 player and one with 30 both play.
+
+### T11 · Player placement
+- **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
+- **Delivers:** Draw mode; add, drag, remove and relabel players; pick a formation; undo and redo buttons.
+- **Acceptance:** a drag is one undo step; browser tests for add, move, undo, redo at 390 px with touch.
+
+### T12 · Persistence
+- **Folders:** `src/library/`, `src/App.tsx` (autosave wiring only)
+- **Delivers:** saved plays in browser storage, autosave, loading at start.
+- **Acceptance:** a corrupted saved play shows its problems and does not crash or get overwritten; reload restores the play; no new dependency.
+
+### T13 · Drawing
+- **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
+- **Delivers:** drawing a run from the pen handle; strokes stored raw; route guess shown as a suggestion.
+- **Acceptance:** the stored stroke equals the touch input converted to yards; a recognised route is not stored until accepted; a drawn run is one undo step.
+
+### T14 · Files and links
+- **Folders:** `src/library/`, `src/App.tsx`/`src/main.tsx` (opening links only)
+- **Delivers:** export and import of `.json` files; link encoding and decoding (spec §9).
+- **Acceptance:** round trip of every example play through file and link gives an equal play (strokes excepted for links); oversized and malformed input is rejected with a plain message; size caps tested.
+
+### T15 · Player panel
+- **Folders:** `src/ui/`, `src/store.ts`
+- **Delivers:** the selected player's panel with job, why, action list and per-action options, using progressive disclosure (spec §10).
+- **Acceptance:** every field edit is undoable; `starts-late` and other warnings show on the action they belong to.
+
+### T16 · Ball editing
+- **Folders:** `src/ui/`, `src/scene/`, `src/store.ts`
+- **Delivers:** setting snap, handoff and throw from the timeline and the page; ball problems and suggestions shown.
+- **Acceptance:** an invalid event is visibly marked, never silently dropped; accepting `handoff-timing` is one undo step.
+
+### T17 · Playbook
+- **Folders:** `src/ui/playbook/`, `src/library/`, `src/App.tsx`
+- **Delivers:** the list of plays; new from template; duplicate; rename; delete with undo.
+- **Acceptance:** delete can be undone; works with 100 saved plays at 390 px.
+
+### T18 · Sharing
+- **Folders:** `src/ui/`, `src/library/`
+- **Delivers:** share button (system share sheet where available, otherwise copy link); opening a shared link in Watch mode.
+- **Acceptance:** a shared link opens the same play on a fresh browser; a link that is too long falls back to a file with a plain message.
+
+### T19 · Drawing evaluation
+- **Folders:** `src/engine/` (stroke code), test fixtures
+- **Delivers:** a fixed set of at least 100 real strokes captured with T13, labelled; a test that reports tolerance and recognition accuracy; tuning to meet the targets.
+- **Acceptance:** 100 % of strokes within the §7 tolerance; recognition target agreed with the owner before tuning starts.
+
+### T20 · Production hardening
+- **Folders:** as agreed with the owner when the round starts.
+- **Delivers:** performance on a mid-range phone, error boundaries, accessibility pass, reduced motion pass, deploy.
+- **Acceptance:** agreed with the owner when the round starts.
+
+## Open questions for the owner
+
+1. **Engine authorship.** `AGENTS.md` said the owner writes `src/engine/` by hand. T1, T3, T5, T6, T7, T10 and T19 are engine tasks. This spec lets engine tasks write engine code, with the owner approving every engine pull request. Confirm, or name which engine tasks you will write yourself.
+2. **Playwright** for T2 (see T2).
+3. **Version 0 plays are not migrated** (spec §4), because no user data exists in that format. Confirm.
+4. **The explanation field is named `why`**, matching the current play files and the "What's my job, and why?" question.
+
+## Log
+
+- 2026-12-24 · T0 opened as #5.
