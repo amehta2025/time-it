@@ -1,5 +1,5 @@
 import { Trace } from './trace'
-import { DT, FIELD_BACK, FIELD_DEEP, FIELD_HALF_WIDTH, type Action, type Vec } from '../schema/format'
+import { DT, MAX_TIME, SETTLE, FIELD_BACK, FIELD_DEEP, FIELD_HALF_WIDTH, type Action, type Vec } from '../schema/format'
 import type { Problem } from '../schema/parsePlay'
 import type { BallPlan } from './ball'
 import { distance } from './geometry'
@@ -44,6 +44,7 @@ interface Mover {
   step: number
   action?: Action
   near: Mover[]
+  count: number
   nearest: number
   push: number
   warned: number
@@ -112,8 +113,8 @@ function pair(blockers: Mover[], frame: number, time: number, problems: Problem[
       if (d2 > REACH_SQUARED && other !== me.blocking) continue
       if (!me.blocking && (!target || target === other)) me.blocking = other
       // Two opposing blockers will each see the other in their own scan.
-      me.near.push(other)
-      if (other.action?.do !== 'block') other.near.push(me)
+      me.near[me.count++] = other
+      if (other.action?.do !== 'block') other.near[other.count++] = me
       if (d2 < CONTACT_GAP * CONTACT_GAP - 1e-10 && !me.backing) {
         me.backing = other
         if (me.warned !== me.step) {
@@ -139,7 +140,8 @@ function pair(blockers: Mover[], frame: number, time: number, problems: Problem[
 // motion. At a pinch, a later projection can point back into an earlier
 // plane. Stay still if the resulting step would violate that plane.
 function project(me: Mover, h: number) {
-  for (const other of me.near) {
+  for (let i = 0; i < me.count; i++) {
+    const other = me.near[i]
     const x = me.here.x - other.here.x, y = me.here.y - other.here.y
     const d = Math.sqrt(x * x + y * y)
     if (!d) continue
@@ -150,7 +152,7 @@ function project(me: Mover, h: number) {
       me.vy += (closing - allowed) * y / d
     }
   }
-  for (let i = 0; i + 1 < me.near.length; i++) {
+  for (let i = 0; i + 1 < me.count; i++) {
     const other = me.near[i]
     const x = me.here.x - other.here.x, y = me.here.y - other.here.y
     if (me.vx * x + me.vy * y < -1e-10) {
@@ -170,6 +172,8 @@ function blockedRun(me: Mover, step: Step, t: number, until: number) {
     const line = [point, ...knots.splice(next)]
     if (knots[knots.length - 1].t < t) knots.push(point)
     me.run = { step, line, cursor: 1, speed: point.speed }
+    const final = me.plan.steps.at(-1)!
+    me.plan.heldUntil = final.open ? final.begin : final.end
     if (step.cut !== undefined && step.cut > t) step.cut = undefined
   }
   const run = me.run
@@ -191,25 +195,23 @@ function blockedRun(me: Mover, step: Step, t: number, until: number) {
   knots.push({ x, y, speed, dir, t: until })
   if ((x - to.x) * ux + (y - to.y) * uy >= -1e-9) {
     if (run.cursor + 1 < run.line.length) run.cursor++
-    else if (distance({ x, y }, to) < 1e-9) {
+    else if ((x - to.x) ** 2 + (y - to.y) ** 2 < 1e-18) {
+      me.plan.heldUntil = undefined
       step.end = until
       me.run = undefined
       me.vx = me.vy = 0
       return
     }
   }
-  // Delay later steps too, so they cannot terminate the simulation
-  // while a runner is still held. Rebuild their exact times on release.
+  // Only the projected finish affects the clock while held. Accumulate
+  // its delay with the same addition order, then rebuild once on release.
   step.end += h
-  for (let i = step.index + 1; i < me.plan.steps.length; i++) {
-    const later = me.plan.steps[i]
-    later.begin += h
-    later.end += h
-  }
+  me.plan.heldUntil! += h
 }
 
 // Reconnect to the untravelled line from the real point of release.
 function resume(me: Mover, t: number, schedule: Schedule) {
+  me.plan.heldUntil = undefined
   const { step, line, cursor } = me.run!
   const remaining = line.slice(cursor)
   // If the contact ends exactly on the next point, do not introduce
@@ -263,7 +265,7 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const fraction = delta ? Math.min(1, Math.min(rate, grip) * h / delta) : 0
   me.vx += ax * fraction
   me.vy += ay * fraction
-  if (me.near.length && (me.vx || me.vy)) {
+  if (me.count && (me.vx || me.vy)) {
     const magnitude = Math.sqrt(me.vx * me.vx + me.vy * me.vy)
     if (magnitude > top * resistance) {
       me.vx *= top * resistance / magnitude
@@ -331,14 +333,17 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
   const all = plans.map((plan, index): Mover => {
     plan.contacts = []
     return { plan, index, center: { x: 0, y: 0 }, body: BODIES[plan.player.role], next: undefined,
-      near: [], nearest: Infinity, push: 0, warned: -1, backing: undefined,
+      near: [], count: 0, nearest: Infinity, push: 0, warned: -1, backing: undefined,
       rivals: [], action: undefined, blocking: undefined, opponent: undefined,
       targets: [], offset: { x: 0, y: 0 }, previousOffset: { x: 0, y: 0 },
       // Delay plus one prior steering target and the pending next sample.
       buffers: Array.from({ length: DELAY + 2 }, () => ({ x: 0, y: 0 })),
       output: { x: 0, y: 0 }, horizon: 0, history: [], here: plan.player.start, step: 0, vx: 0, vy: 0, outside: false }
   })
-  for (const me of all) me.rivals = all.filter(m => m.plan.player.team !== me.plan.player.team)
+  // Both scans keep roster order and only visit opponents.
+  const offense = all.filter(m => m.plan.player.team === 'offense')
+  const defense = all.filter(m => m.plan.player.team === 'defense')
+  for (const me of all) me.rivals = me.plan.player.team === 'offense' ? defense : offense
   const blockers = all.filter(me => me.plan.steps.some(s => s.do === 'block'))
   const roster = new Map(all.map(m => [m.plan.player.id, m]))
   // Rebuilding a schedule changes timing, never the authored action indexes.
@@ -364,7 +369,7 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
       me.history[frame % DELAY] = me.here
       me.output = me.buffers[frame % (DELAY + 2)]
       me.horizon = end
-      me.near.length = 0
+      me.count = 0
       me.opponent = me.backing = undefined
     }
     pair(blockers, frame, t, problems)
@@ -378,10 +383,14 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
         me.next = steer(me, step, me.action, t, until, past, ball, problems)
         continue
       }
-      if (step?.do === 'run' && step.begin <= t && me.near.length) {
+      if (step?.do === 'run' && step.begin <= t && me.count) {
         blockedRun(me, step, t, until)
-        if (!me.run) schedule(me.plan, step.index + 1, step.knots!.at(-1)!, until)
-        end = duration()
+        if (me.plan.heldUntil !== undefined) {
+          end = Math.min(MAX_TIME, Math.max(end, me.plan.heldUntil + SETTLE))
+        } else {
+          schedule(me.plan, step.index + 1, step.knots!.at(-1)!, until)
+          end = duration()
+        }
         continue
       }
       if (me.run) {

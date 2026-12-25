@@ -37,6 +37,7 @@ export interface Plan {
   steps: Step[]
   contacts?: (Contact | undefined)[]
   firstContact?: number
+  heldUntil?: number
   facing: Float64Array
   looking: Float64Array
 }
@@ -284,9 +285,9 @@ function solve(play: Play, prior?: BallPlan): Simulation {
   const plans = Array.from(sim.plans.values())
   function duration() {
     let last = 0
-    for (const { steps } of plans) {
+    for (const { steps, heldUntil } of plans) {
       const final = steps.at(-1)
-      if (final) last = Math.max(last, final.open ? final.begin : final.end)
+      if (final) last = Math.max(last, heldUntil ?? (final.open ? final.begin : final.end))
     }
     return Math.min(MAX_TIME, Math.max(MIN_LENGTH, last + SETTLE, (sim.ball?.last ?? 0) + SETTLE))
   }
