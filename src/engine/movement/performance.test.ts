@@ -40,12 +40,27 @@ function interactions(): Play {
     player.role = defense ? 'LB' : 'WR'
     const x = i < 2 ? i : ((i % 11) - 5) * 3
     player.start = { x, y: defense ? 4 : i < 2 ? -5 : -1 }
+    // Five linemen protect the full width against four converging rushers.
+    // Release at 3 s so the authored runs finish inside the 8 s fixture.
+    if (i >= 2 && i <= 6) {
+      player.role = 'OL'
+      player.start = { x: [-4.4, -2.2, 0, 2.2, 4.4][i - 2], y: [-1.6, -1.4, -1.2, -1.4, -1.6][i - 2] }
+      player.actions = [{ do: 'block', for: 3 }]
+      return
+    }
+    if (i >= 13 && i <= 16) {
+      player.role = 'DL'
+      const from = [-5.4, -1.2, 1.8, 5][i - 13]
+      player.start = { x: from, y: 1.4 }
+      player.actions = [{ do: 'run', path: [{ x: from / 2, y: -6 }] }]
+      return
+    }
     let action: Action
     if (i < 2 || i >= 17) {
       const y = defense ? 5 : -5
       action = { do: 'guard', area: { x: [x - 4, x + 4], y: [y - 4, y + 6] } }
-    } else if (i <= 6) {
-      action = { do: 'block', target: i % 2 ? undefined : String(i + 11) }
+    } else if (i === 7) {
+      action = { do: 'block', target: '18' }
     } else {
       action = { do: 'follow', target: i < 11 ? String(i + 11) : '0' }
     }

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import * as interactions from './interactions'
 import {
-  CONTACT_GAP, DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
+  BODIES, CONTACT_GAP, DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
   type Action, type Play, type Player,
 } from '..'
 
@@ -64,7 +64,7 @@ it('holds until the first arrival, records reciprocal contact, then releases and
 })
 
 it('targets only the named opponent and releases when separated', () => {
-  const p = play(player('a', 0, 0, { do: 'block', target: 'd2' }), player('d1', 0, 1),
+  const p = play(player('a', 0, 0, { do: 'block', target: 'd2' }), player('d1', 0, 2),
     player('d2', 3, 0, { do: 'run', at: 1.5, path: [{ x: 12, y: 0 }] }))
   expect(stateAt(p, 0).a.engaged).toBeNull()
   expect(stateAt(p, 0.5).a.x).toBeGreaterThan(0)
@@ -89,7 +89,7 @@ it('guards the center until inside, ignores teammates and outsiders, and breaks 
 it('looks at the holder while guarding and the target while following or blocking', () => {
   const p = play(player('d', 0, 0, guard), player('a', 5, 5),
     player('d2', 2, 2, { do: 'follow', target: 'a', offset: { x: -3, y: -3 } }),
-    player('d3', 4, 4.6, { do: 'block', target: 'a' }))
+    player('d3', 3.1, 4.24, { do: 'block', target: 'a' }))
   p.ball = { events: [{ type: 'snap', to: 'a' }] }
   const { d, d2, d3 } = stateAt(p, 1)
   expect(d.looking).toBeCloseTo(Math.PI / 4)
@@ -189,7 +189,8 @@ it('separates an initially overlapping pair without mutating either authored sta
   const before = structuredClone(p)
   const { a, d } = stateAt(p, 0)
   expect(a.engaged).toBe('d')
-  expect(Math.hypot(a.x - d.x, a.y - d.y)).toBeCloseTo(CONTACT_GAP)
+  expect(Math.hypot(a.x - d.x, a.y - d.y)).toBe(0)
+  expect(Math.abs(stateAt(p, 2).a.y)).toBeCloseTo(CONTACT_GAP)
   expect(p).toEqual(before)
 })
 
@@ -234,4 +235,53 @@ it('retains every follow sample when a block extends the original play length', 
     expect(Number.isFinite(b.speed + b.facing + b.looking)).toBe(true)
   }
   expect(points[360].y).toBeLessThan(points[120].y)
+})
+
+it('keeps every rusher outside every opposing block across a full line', () => {
+  const line = [-4.4, -2.2, 0, 2.2, 4.4].map((x, i) =>
+    player('o' + i, x, [-1.6, -1.4, -1.2, -1.4, -1.6][i], { do: 'block' }))
+  const rushers = [-5.4, -1.2, 1.8, 5].map((x, i) => ({
+    ...player('d' + i, x, 1.4, { do: 'run', path: [{ x: x / 2, y: -6 }] }), role: 'DL' as const,
+  }))
+  const p = play(...line, ...rushers)
+  const end = eventsOf(p).end
+  let min = Infinity
+  for (let i = 0; i * DT <= end; i++) {
+    const state = stateAt(p, i * DT)
+    for (const ol of line) for (const dl of rushers) {
+      const a = state[ol.id], d = state[dl.id]
+      min = Math.min(min, Math.hypot(a.x - d.x, a.y - d.y))
+    }
+  }
+  expect(min).toBeLessThanOrEqual(REACH)
+  expect(min).toBeGreaterThanOrEqual(CONTACT_GAP - 1e-9)
+})
+
+it('sets before the snap and backs off smoothly from a close start with one warning', () => {
+  const p = play(player('LG', 0, 0, { do: 'block', at: -1 }), player('d', 0, 1))
+  p.players[1].label = 'DT'
+  expect(stateAt(p, -DT).LG).toMatchObject({ action: 0, engaged: null, push: 0, y: 0 })
+  expect(stateAt(p, 0).LG).toMatchObject({ engaged: 'd', y: 0 })
+  let previous = stateAt(p, 0).LG
+  for (let i = 1; i <= 120; i++) {
+    const current = stateAt(p, i * DT).LG
+    expect(Math.hypot(current.x - previous.x, current.y - previous.y)).toBeLessThanOrEqual(BODIES.OL.top * DT + 1e-9)
+    expect(current.speed - previous.speed).toBeLessThanOrEqual(BODIES.OL.accel * DT + 1e-9)
+    expect(previous.speed - current.speed).toBeLessThanOrEqual(BODIES.OL.brake * DT + 1e-9)
+    previous = current
+  }
+  expect(previous.y).toBeCloseTo(1 - CONTACT_GAP, 3)
+  expect(checkPlay(p)).toMatchObject([{ code: 'contact-start', player: 'LG', level: 'warning',
+    message: 'LG starts his block too close to DT and backs off.' }])
+})
+
+it('shows the nearest member of a double team and leaves non-blocking crossings alone', () => {
+  const p = play(player('a', -2.1, 0, { do: 'block' }), player('b', 2, 0, { do: 'block' }), player('d', 0, 0))
+  const state = stateAt(p, 0.5)
+  expect(state.a.engaged).toBe('d')
+  expect(state.b.engaged).toBe('d')
+  expect(state.d.engaged).toBe('b')
+  const runner = rush('d', 4)
+  const crossing = play(runner, player('a', 0, 0), player('b', 10, 0, { do: 'block' }))
+  expect(pathOf(crossing, 'd')).toEqual(pathOf(play(runner), 'd'))
 })

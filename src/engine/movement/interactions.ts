@@ -43,6 +43,11 @@ interface Mover {
   next?: Vec
   step: number
   action?: Action
+  near: Mover[]
+  nearest: number
+  push: number
+  warned: number
+  backing?: Mover
   opponent?: Mover
   blocking?: Mover
   run?: { step: Step; line: Knot[]; cursor: number; speed: number }
@@ -76,75 +81,82 @@ function guard(me: Mover, area: Extract<Action, { do: 'guard' }>['area']): Vec {
   return me.center
 }
 
-// Retain existing pairs before considering new contacts. The release margin
-// avoids chatter at arm's length. Each player can have one partner at a time.
-function pair(blockers: Mover[], frame: number, time: number) {
-  for (const me of blockers) {
-    const other = me.blocking
-    if (other && (me.action?.do !== 'block' ||
-      (me.action.target && me.action.target !== other.plan.player.id) ||
-      squared(me.here, other.here) > RELEASE_SQUARED)) {
-      me.blocking = me.opponent = other.opponent = undefined
-    }
-  }
+// The displayed partner is the nearest engaged player, breaking ties by
+// roster order. Physical separation also applies to non-partners in reach.
+function display(me: Mover, other: Mover, d2: number, push: number, frame: number, time: number) {
+  if (me.opponent && (d2 > me.nearest || (d2 === me.nearest && me.opponent.index < other.index))) return
+  me.opponent = other
+  me.nearest = d2
+  const contacts = me.plan.contacts!
+  const previous = contacts[frame - 1]
+  const id = other.plan.player.id
+  contacts[frame] = previous?.id === id && previous.push === push ? previous : { id, push }
+  me.plan.firstContact ??= time
+}
+
+function pair(blockers: Mover[], frame: number, time: number, problems: Problem[]) {
+  if (time < 0) return
   for (const me of blockers) {
     const a = me.action
-    if (a?.do !== 'block') continue
-    if (!me.opponent) {
-      const target = me.targets[me.step]
-      const count = target ? 1 : me.rivals.length
-      for (let j = 0; j < count; j++) {
-        const other = target ?? me.rivals[j]
-        if (other.opponent) continue
-        const separation = squared(me.here, other.here)
-        if (separation > REACH_SQUARED) continue
-        // A play can start with the two pieces already overlapping.
-        // Separate the blocker without moving the authored opponent's path.
-        const d = Math.sqrt(separation)
-        if (d < CONTACT_GAP) {
-          const nx = d ? (me.here.x - other.here.x) / d : 0
-          const ny = d ? (me.here.y - other.here.y) / d : 1
-          me.here = { x: other.here.x + nx * CONTACT_GAP, y: other.here.y + ny * CONTACT_GAP }
-          const step = me.plan.steps[me.step]
-          if (step.trace) {
-            step.trace.x[step.trace.last] = me.here.x
-            step.trace.y[step.trace.last] = me.here.y
-          } else step.origin = me.here
-          me.history[frame % DELAY] = me.here
+    if (a?.do !== 'block') {
+      me.blocking = undefined
+      continue
+    }
+    const target = me.targets[me.step]
+    const last = me.blocking
+    if (last && ((target && target !== last) || squared(me.here, last.here) > RELEASE_SQUARED)) {
+      me.blocking = undefined
+    }
+    for (const other of me.rivals) {
+      const d2 = squared(me.here, other.here)
+      if (d2 > REACH_SQUARED && other !== me.blocking) continue
+      if (!me.blocking && (!target || target === other)) me.blocking = other
+      // Two opposing blockers will each see the other in their own scan.
+      me.near.push(other)
+      if (other.action?.do !== 'block') other.near.push(me)
+      if (d2 < CONTACT_GAP * CONTACT_GAP - 1e-10 && !me.backing) {
+        me.backing = other
+        if (me.warned !== me.step) {
+          me.warned = me.step
+          const player = me.plan.player
+          problems.push({ code: 'contact-start', level: 'warning', player: player.id,
+            where: ['players', me.index, 'actions', me.step],
+            message: player.label + ' starts his block too close to ' + other.plan.player.label + ' and backs off.' })
         }
-        me.blocking = me.opponent = other
-        other.opponent = me
-        break
       }
     }
     const other = me.blocking
     if (!other) continue
-    const previous = me.plan.contacts![frame - 1]
-    if (previous?.push === 1 && previous.id === other.plan.player.id) {
-      me.plan.contacts![frame] = previous
-      other.plan.contacts![frame] = other.plan.contacts![frame - 1]
-      continue
-    }
-    const push = Math.min(1, (previous?.id === other.plan.player.id ? previous.push : 0) + PUSH_STEP)
-    me.plan.contacts![frame] = { id: other.plan.player.id, push }
-    other.plan.contacts![frame] = { id: me.plan.player.id, push }
-    me.plan.firstContact ??= time
-    other.plan.firstContact ??= time
+    me.push = Math.min(1, (last === other ? me.push : 0) + PUSH_STEP)
+    const d2 = squared(me.here, other.here)
+    display(me, other, d2, me.push, frame, time)
+    display(other, me, d2, me.push, frame, time)
   }
 }
 
-// Clip against the tangent plane at the start of this tick. The defender
-// keeps the whole sideways step. Only the blocker may spend the clearance
-// between reach and the minimum gap. This works in either roster order.
+// Project onto each opposing contact plane in roster order. A blocker can
+// spend the remaining clearance. The rusher keeps only outward and lateral
+// motion. At a pinch, a later projection can point back into an earlier
+// plane. Stay still if the resulting step would violate that plane.
 function project(me: Mover, h: number) {
-  const other = me.opponent!
-  const x = me.here.x - other.here.x, y = me.here.y - other.here.y
-  const d = Math.sqrt(x * x + y * y)
-  const closing = -(me.vx * x + me.vy * y) / d
-  const allowed = me.blocking ? Math.max(0, d - CONTACT_GAP) / h : 0
-  if (closing > allowed) {
-    me.vx += (closing - allowed) * x / d
-    me.vy += (closing - allowed) * y / d
+  for (const other of me.near) {
+    const x = me.here.x - other.here.x, y = me.here.y - other.here.y
+    const d = Math.sqrt(x * x + y * y)
+    if (!d) continue
+    const closing = -(me.vx * x + me.vy * y) / d
+    const allowed = me.action?.do === 'block' && other.action?.do !== 'block' ? Math.max(0, d - CONTACT_GAP) / h : 0
+    if (closing > allowed) {
+      me.vx += (closing - allowed) * x / d
+      me.vy += (closing - allowed) * y / d
+    }
+  }
+  for (let i = 0; i + 1 < me.near.length; i++) {
+    const other = me.near[i]
+    const x = me.here.x - other.here.x, y = me.here.y - other.here.y
+    if (me.vx * x + me.vy * y < -1e-10) {
+      me.vx = me.vy = 0
+      break
+    }
   }
 }
 
@@ -240,8 +252,10 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const away = last && d ? Math.max(0, ((target.x - last.x) * dx + (target.y - last.y) * dy) / (h * d)) : 0
   me.lastTarget = target
   // Aim to make contact at arm's length, not at the opponent's center.
-  const gap = s.do === 'block' ? Math.max(0, d - CONTACT_GAP) : d
-  const speed = Math.min(top * resistance, d / h, away + Math.sqrt(2 * brake * gap), brake * (s.end - end))
+  const gap = s.do === 'block' && !me.backing ? Math.max(0, d - CONTACT_GAP) : d
+  const stopping = me.backing ? Math.sqrt(2 * brake * gap + (brake * h / 2) ** 2) - brake * h / 2
+    : away + Math.sqrt(2 * brake * gap)
+  const speed = Math.min(top * resistance, d / h, stopping, brake * (s.end - end))
   const scale = d ? speed / d : 0
   const ax = dx * scale - me.vx, ay = dy * scale - me.vy
   const delta = Math.sqrt(ax * ax + ay * ay)
@@ -249,7 +263,7 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const fraction = delta ? Math.min(1, Math.min(rate, grip) * h / delta) : 0
   me.vx += ax * fraction
   me.vy += ay * fraction
-  if (me.opponent && (me.vx || me.vy)) {
+  if (me.near.length && (me.vx || me.vy)) {
     const magnitude = Math.sqrt(me.vx * me.vx + me.vy * me.vy)
     if (magnitude > top * resistance) {
       me.vx *= top * resistance / magnitude
@@ -291,7 +305,17 @@ function steer(me: Mover, s: Step, a: Action, begin: number, finish: number,
       target.y = p.y + a.offset.y
     }
   } else if (a.do === 'guard') target = guard(me, a.area)
-  else if (a.do === 'block' && a.target && !me.opponent) target = me.targets[s.index]!.here
+  else if (a.do === 'block' && begin >= 0) {
+    if (me.backing) {
+      const p = me.backing.here
+      const d = distance(me.here, p)
+      const nx = d ? (me.here.x - p.x) / d : 0
+      const ny = d ? (me.here.y - p.y) / d : me.plan.player.team === 'offense' ? -1 : 1
+      me.center.x = p.x + CONTACT_GAP * nx
+      me.center.y = p.y + CONTACT_GAP * ny
+      target = me.center
+    } else if (a.target && !me.opponent) target = me.targets[s.index]!.here
+  }
   const point = advance(me, s, target, begin, finish)
   if (!me.outside && (Math.abs(point.x) > HALF_WIDTH || point.y < BACK || point.y > DEEP)) {
     me.outside = true
@@ -307,6 +331,7 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
   const all = plans.map((plan, index): Mover => {
     plan.contacts = []
     return { plan, index, center: { x: 0, y: 0 }, body: BODIES[plan.player.role], next: undefined,
+      near: [], nearest: Infinity, push: 0, warned: -1, backing: undefined,
       rivals: [], action: undefined, blocking: undefined, opponent: undefined,
       targets: [], offset: { x: 0, y: 0 }, previousOffset: { x: 0, y: 0 },
       // Delay plus one prior steering target and the pending next sample.
@@ -339,8 +364,10 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
       me.history[frame % DELAY] = me.here
       me.output = me.buffers[frame % (DELAY + 2)]
       me.horizon = end
+      me.near.length = 0
+      me.opponent = me.backing = undefined
     }
-    pair(blockers, frame, t)
+    pair(blockers, frame, t, problems)
     const past = Math.max(0, frame + 1 - DELAY) % DELAY
     for (const me of all) {
       const { steps, player } = me.plan
@@ -351,7 +378,7 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
         me.next = steer(me, step, me.action, t, until, past, ball, problems)
         continue
       }
-      if (step?.do === 'run' && step.begin <= t && me.opponent) {
+      if (step?.do === 'run' && step.begin <= t && me.near.length) {
         blockedRun(me, step, t, until)
         if (!me.run) schedule(me.plan, step.index + 1, step.knots!.at(-1)!, until)
         end = duration()
