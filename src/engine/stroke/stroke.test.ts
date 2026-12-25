@@ -3,7 +3,7 @@ import {
   BODIES, eventsOf, parsePlay, readStroke, setDepth, stateAt, STROKE_TOLERANCE, suggested,
   type Play, type Route, type RouteName, type Stroke, type Team, type Vec,
 } from '..'
-import { toLine } from './geometry'
+import { lengthOf, toLine } from './geometry'
 
 // Every stroke in this file is SYNTHETIC: drawn by code along a template, with seeded finger wobble.
 // None of them were drawn by a person. T19 measures readStroke on real strokes.
@@ -77,10 +77,17 @@ function deviation(stroke: Stroke, path: Vec[], at: Vec, attached: boolean): num
 function read(stroke: Stroke, at: Vec, team: Team = 'offense') {
   const result = readStroke(stroke, { at, team })
   expect(result).not.toBeNull()
-  const attached = Math.hypot(stroke.points[0][0] - at.x, stroke.points[0][1] - at.y) <= 1.5
+  // The attach rule from readStroke: close to him, and not so close to a return that the gesture would collapse.
+  const rest = stroke.points.slice(1).map(([x, y]) => p(x, y))
+  const attached = Math.hypot(stroke.points[0][0] - at.x, stroke.points[0][1] - at.y) <= 1.5 && lengthOf([at, ...rest]) >= 1
   expect(deviation(stroke, result!.path, at, attached)).toBeLessThanOrEqual(STROKE_TOLERANCE)
   return result!
 }
+
+/** A play with one receiver running `path`, not yet checked. */
+const onePlayer = (at: Vec, path: Vec[]) => ({ version: 1, id: 'one', name: 'One', players: [
+  { id: 'x', team: 'offense', label: 'X', role: 'WR', start: at, actions: [{ do: 'run', path }] },
+] })
 
 describe('readStroke (synthetic strokes)', () => {
   for (const [name, { shape, depth }] of Object.entries(ROUTES) as [RouteName, (typeof ROUTES)[RouteName]][]) {
@@ -150,9 +157,20 @@ describe('readStroke (synthetic strokes)', () => {
     expect(read(far, p(0, 0)).path[0]).toEqual(p(3, 0))
   })
 
-  it('brings points beyond the edge of the field back onto it', () => {
-    const { path } = readStroke(draw([p(20, 0), p(30, 0)], { noise: 0 }), { at: p(20, 0), team: 'offense' })!
-    expect(path.at(-1)).toEqual(p(26.67, 0))
+  it('never clamps: a stroke off the field keeps its path, and parsePlay names the player', () => {
+    const at = p(20, 0)
+    const { path } = read(draw([at, p(30, 0)], { noise: 0 }), at)
+    expect(path.at(-1)).toEqual(p(30, 0))
+    const parsed = parsePlay(onePlayer(at, path))
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok) expect(parsed.problems.some(problem => problem.player === 'x')).toBe(true)
+  })
+
+  it('keeps a short stroke drawn back to the player instead of collapsing it to a tap', () => {
+    const at = p(0, 0)
+    const stroke: Stroke = { points: [[1.4, 0, 0], [0, 0, 0.1]] }
+    const { path } = read(stroke, at)
+    expect(path).toEqual([p(1.4, 0), p(0, 0)])
   })
 
   it('cleans a jittery straight stroke so he runs it at top speed', () => {
@@ -175,6 +193,26 @@ describe('readStroke (synthetic strokes)', () => {
     expect(peak(path)).toBeGreaterThan(0.95 * BODIES.WR.top)
     // Without cleaning, the wobble slows him well below top speed.
     expect(peak(raw)).toBeLessThan(0.8 * BODIES.WR.top)
+  })
+
+  it('fits a dense back-and-forth stroke in 200 points when a line through it stays within tolerance', () => {
+    // The review case: 300 samples swinging ±0.49 yards. Drawn points alone need 293, but a line down the middle fits.
+    const points: [number, number, number][] = Array.from({ length: 300 }, (_, i) => [i % 2 ? 0.49 : -0.49, i * 0.1, i / 100])
+    const at = p(-0.49, 0)
+    const { path } = read({ points }, at)
+    expect(path.length).toBeLessThanOrEqual(200)
+    expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
+  })
+
+  it('returns a stroke that truly needs more than 200 points as drawn, for parsePlay to report', () => {
+    // 300 sharp two-yard zigzags: no path within half a yard has fewer corners than that.
+    const points: [number, number, number][] = Array.from({ length: 301 }, (_, i) => [i % 2 ? 2 : -2, i * 0.15, i / 100])
+    const at = p(-2, 0)
+    const { path } = read({ points }, at)
+    expect(path.length).toBeGreaterThan(200)
+    const parsed = parsePlay(onePlayer(at, path))
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok) expect(parsed.problems.some(problem => problem.player === 'x')).toBe(true)
   })
 
   it('fits a 2,000-sample scribble into a valid path', () => {
@@ -219,8 +257,10 @@ describe('setDepth', () => {
 
         expect(after.route).toEqual({ name, depth: 15 })
         expect(after.stroke).toBe(before.stroke)
-        const corner = after.path.findIndex(q => q.y === 15)
+        // The break is the point the recognised depth was measured at, and exactly that point lands at 15.
+        const corner = before.path.findIndex(q => Math.abs(q.y - before.route!.depth!) <= 0.05)
         expect(corner).toBeGreaterThanOrEqual(0)
+        expect(after.path[corner].y).toBeCloseTo(15, 9)
         // After the break: every point moved straight upfield by the same amount, so the shape is unchanged.
         const shift = 15 - before.path[corner].y
         after.path.slice(corner).forEach((q, i) => {
@@ -231,6 +271,26 @@ describe('setDepth', () => {
       })
     }
   }
+
+  it('moves the break recognition named, not a sharper bend in the stem', () => {
+    // The review case: a wobble in the stem at 10 yards is sharper than the corner's break at 12.
+    const at = p(10, 0)
+    const corners = [at, p(10, 5), p(10.7, 6), p(10, 10), p(10.72, 12), p(12.26, 14), p(17, 17)]
+    const play = frozen(named(draw(corners, { noise: 0 }), at))
+    const before = play.players[0].actions![0]
+    if (before.do !== 'run') throw new Error('not a run')
+    expect(before.route).toEqual({ name: 'corner', depth: 12 })
+    const corner = before.path.findIndex(q => q.x === 10.72 && q.y === 12)
+    expect(corner).toBeGreaterThanOrEqual(0)
+
+    const after = setDepth(play, 'x', 0, 16).players[0].actions![0]
+    if (after.do !== 'run') throw new Error('not a run')
+    expect(after.path[corner]).toEqual(p(10.72, 16))
+    after.path.slice(corner).forEach((q, i) => expect(q).toEqual(p(before.path[corner + i].x, before.path[corner + i].y + 4)))
+    // The wobble at 10 yards is part of the stem, so it stretches with it rather than becoming the break.
+    const wobble = before.path.findIndex(q => q.x === 10 && q.y === 10)
+    expect(after.path[wobble].y).toBeCloseTo(10 * (16 / 12), 9)
+  })
 
   it('stretches the stem’s own points evenly', () => {
     const play = frozen<Play>({ version: 1, id: 'stem', name: 'Stem', players: [
@@ -277,6 +337,22 @@ describe('route-depth suggestion', () => {
     expect(suggestion).toMatchObject({ kind: 'route-depth', player: 'x', message: 'X: break the in at 15 yards, not 14.6.' })
     expect(suggestion.next).toEqual(setDepth(play, 'x', 0, 15))
     expect(suggested({ ...play, players: [receiver('x', 'X', 15)] })).toEqual([])
+  })
+
+  it('makes no offer that would leave the field, and never clamps to make one', () => {
+    // The review case: a corner breaking at 64.6 ends at the back of the end zone, so 65 would push it past 70.
+    const play: Play = { version: 1, id: 'edge', name: 'Edge', players: [
+      { id: 'x', team: 'offense', label: 'X', role: 'WR', start: p(10, 0), actions: [
+        { do: 'run', path: [p(10, 64.6), p(15, 70)], route: { name: 'corner', depth: 64.6 } },
+      ] },
+    ] }
+    expect(parsePlay(play).ok).toBe(true)
+    expect(suggested(play)).toEqual([])
+    // The same route lower down is offered, and its offer is a valid play.
+    const lower = setDepth(play, 'x', 0, 50.6)
+    const [offer] = suggested(lower)
+    expect(offer.kind).toBe('route-depth')
+    expect(parsePlay(offer.next).ok).toBe(true)
   })
 
   it('never applies itself, and lists suggestions by player, then step', () => {

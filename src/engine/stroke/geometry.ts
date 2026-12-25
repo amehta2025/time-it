@@ -27,6 +27,32 @@ export function toLine(p: Vec, line: readonly Vec[]): number {
   return best
 }
 
+/** Sample spacing, in yards, for `within`. */
+const SAMPLE = 0.005
+
+/**
+ * Whether two lines stay within `tolerance` of each other both ways: every point of `a` near `b`, and every point
+ * of `b` near `a`. Each segment is checked at points `SAMPLE` apart. Distance to a line changes by at most the
+ * distance moved, so between two samples it can exceed the sampled values by at most half the spacing. Requiring
+ * every sample to be within `tolerance - SAMPLE / 2` therefore proves the whole line is within `tolerance`.
+ */
+export function within(a: readonly Vec[], b: readonly Vec[], tolerance: number): boolean {
+  const limit = tolerance - SAMPLE / 2
+  const covered = (from: readonly Vec[], to: readonly Vec[]) => {
+    if (toLine(from[0], to) > limit) return false
+    for (let i = 1; i < from.length; i++) {
+      const [p, q] = [from[i - 1], from[i]]
+      const steps = Math.max(1, Math.ceil(distance(p, q) / SAMPLE))
+      for (let k = 1; k <= steps; k++) {
+        const u = k / steps
+        if (toLine({ x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }, to) > limit) return false
+      }
+    }
+    return true
+  }
+  return covered(a, b) && covered(b, a)
+}
+
 /**
  * Ramer–Douglas–Peucker: keeps the first and last point, then keeps the point farthest from the line between
  * them if it is more than `tolerance` away, and repeats on both halves. The result is made of input points, and

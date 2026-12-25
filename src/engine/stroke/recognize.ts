@@ -21,6 +21,29 @@ const between = (value: number, low: number, high: number) => value >= low && va
 /** Depths are measured to the tenth of a yard, which is finer than anyone draws. */
 const tenth = (value: number) => Math.round(value * 10) / 10
 
+/** The straight legs of the run's coarse shape, with angles mirrored so that +90° is toward his sideline. */
+function legsOf(line: readonly Vec[], at: Vec): Leg[] {
+  const outside = at.x >= 0 ? 1 : -1
+  const shape = simplify(line, SHAPE_TOLERANCE)
+  const legs: Leg[] = []
+  for (let i = 1; i < shape.length; i++) {
+    const [from, to] = [shape[i - 1], shape[i]]
+    const length = distance(from, to)
+    if (length < SHORTEST_LEG && legs.length && i < shape.length - 1) continue
+    legs.push({ angle: degrees(Math.atan2((to.x - from.x) * outside, to.y - from.y)), length, from, to })
+  }
+  return legs
+}
+
+/**
+ * The point where recognition says the stem ends and the route breaks, or `null` for a one-leg shape. It is
+ * always one of the points of `line`, so `setDepth` can find the same break the depth was measured at.
+ */
+export function stemEnd(line: readonly Vec[], at: Vec): Vec | null {
+  const legs = legsOf(line, at)
+  return legs.length >= 2 ? legs[0].to : null
+}
+
 /**
  * Names the shape of an offensive run, or returns `null` when it is not clearly one route. A guess only: the
  * caller shows it as a suggestion and stores it only if the user accepts it.
@@ -48,15 +71,7 @@ const tenth = (value: number) => Math.round(value * 10) / 10
  * Anything else, including more than three legs, turns in both directions or a loop, gets no name.
  */
 export function recognize(line: readonly Vec[], at: Vec): Route | null {
-  const outside = at.x >= 0 ? 1 : -1
-  const shape = simplify(line, SHAPE_TOLERANCE)
-  const legs: Leg[] = []
-  for (let i = 1; i < shape.length; i++) {
-    const [from, to] = [shape[i - 1], shape[i]]
-    const length = distance(from, to)
-    if (length < SHORTEST_LEG && legs.length && i < shape.length - 1) continue
-    legs.push({ angle: degrees(Math.atan2((to.x - from.x) * outside, to.y - from.y)), length, from, to })
-  }
+  const legs = legsOf(line, at)
   if (legs.length === 0 || legs.length > MOST_LEGS) return null
 
   // Every turn goes the same way, and not too far in total.

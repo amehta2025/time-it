@@ -1,5 +1,7 @@
 import type { Play, Player, Run, Vec } from '../schema/format'
 import type { Suggestion } from '../movement/ball'
+import { parsePlay } from '../schema/parsePlay'
+import { stemEnd } from './recognize'
 
 /** A turn of at least this much, in degrees, marks a corner of the path. */
 const CORNER = 20
@@ -22,13 +24,31 @@ function turnAt(line: readonly Vec[], i: number): number {
   return ((d > Math.PI ? 2 * Math.PI - d : d) * 180) / Math.PI
 }
 
+/** Recognition measures depths to the tenth of a yard, so the break is within half of that of the stored depth. */
+const MEASURED = 0.05 + 1e-9
+
 /**
- * The index in `line` of the break: the corner whose depth is closest to `depth`. With no corner, the point
- * whose depth is closest. Never the starting point. Ties go to the earlier point.
+ * The index in `line` of the break, never the starting point.
+ *
+ * The break is the point the stored depth was measured at: a point at that depth. If several points are, the
+ * one recognition chose as the end of the stem wins (read with or without the start, since a stroke drawn away
+ * from the player is recognised from its own first point). This keeps the break recognition named even when
+ * another bend in the path is sharper. A depth typed by hand, with no point at it, falls back to the corner
+ * nearest that depth, or to the nearest point if the path has no corner. Ties go to the earlier point.
  */
 function breakOf(line: readonly Vec[], depth: number): number {
-  const corners = line.map((_, i) => i).filter(i => i > 0 && turnAt(line, i) >= CORNER)
-  const candidates = corners.length ? corners : line.map((_, i) => i).slice(1)
+  const points = line.map((_, i) => i).slice(1)
+  const level = points.filter(i => Math.abs(line[i].y - depth) <= MEASURED)
+  if (level.length > 1) {
+    for (const shape of [line, line.slice(1)]) {
+      const end = stemEnd(shape, line[0])
+      const chosen = end && level.find(i => line[i].x === end.x && line[i].y === end.y)
+      if (chosen) return chosen
+    }
+  }
+  if (level.length) return level[0]
+  const corners = points.filter(i => turnAt(line, i) >= CORNER)
+  const candidates = corners.length ? corners : points
   return candidates.reduce((best, i) => (Math.abs(line[i].y - depth) < Math.abs(line[best].y - depth) ? i : best))
 }
 
@@ -70,7 +90,11 @@ export function setDepth(play: Play, playerId: string, action: number, depth: nu
 /** A suggestion with the step it belongs to, for ordering. */
 type Placed = Suggestion & { action?: number }
 
-/** For each named route whose depth is not a whole number of yards, offer the nearest whole yard. */
+/**
+ * For each named route whose depth is not a whole number of yards, offer the nearest whole yard. An offer whose
+ * result would not be a valid play, for example because the end of the route would cross the back of the end
+ * zone, is not made. The geometry is never clamped to make it fit.
+ */
 function routeDepths(play: Play): Placed[] {
   const out: Placed[] = []
   for (const player of play.players) {
@@ -85,6 +109,8 @@ function routeDepths(play: Play): Placed[] {
       } catch {
         continue
       }
+      // Moving the break moves everything after it. If that would leave the field, there is nothing to offer.
+      if (!parsePlay(next).ok) continue
       out.push({
         kind: 'route-depth', player: player.id, action, next,
         message: `${player.label}: break the ${name} at ${whole} yards, not ${depth}.`,
