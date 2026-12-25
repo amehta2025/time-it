@@ -2,8 +2,11 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react'
 import { useEffect } from 'react'
 import { momentOf, PLAYER_IDS } from '../engine/legacy'
 import { PANEL_HEIGHT, useStore } from '../store'
+import { BottomPanel, Button, ChoiceRow } from './kit'
 import { Timeline } from './Timeline'
 import './ui.css'
+
+const Panel = motion.create(BottomPanel)
 
 const PICK_ORDER = ['QB', 'RB', 'X', 'H', 'Y', 'Z', 'LT', 'LG', 'C', 'RG', 'RT'] as const satisfies readonly (typeof PLAYER_IDS)[number][]
 const NAMES: Record<(typeof PICK_ORDER)[number], string> = {
@@ -33,19 +36,14 @@ function Line() {
   )
 }
 
+const CHOICES = PICK_ORDER.map((id) => ({ value: id, text: id, label: NAMES[id] }))
+
 function Players() {
   const flat = useStore((s) => s.view === 'page')
   const selected = useStore((s) => s.selected)
   const select = useStore((s) => s.select)
-  return (
-    <div className={flat ? 'players hidden' : 'players'} role="group" aria-label="Players">
-      {PICK_ORDER.map((id) => (
-        <button key={id} type="button" aria-label={NAMES[id]} aria-pressed={!flat && id === selected} onClick={() => select(id)}>
-          {id}
-        </button>
-      ))}
-    </div>
-  )
+  // On the flat page you tap the drawing. The buttons stay for keyboards and screen readers.
+  return <ChoiceRow label="Players" choices={CHOICES} chosen={flat ? undefined : selected} onChoose={select} keyboardOnly={flat} />
 }
 
 export function Overlay() {
@@ -71,24 +69,21 @@ export function Overlay() {
   return (
     <MotionConfig reducedMotion="user">
       <motion.nav initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5, duration: 0.25 }}>
-        <button type="button" onClick={showPage}>Page</button>
-        <button type="button" onClick={toggleSideline}>{view === 'sideline' ? 'Follow' : 'Sideline'}</button>
+        <Button look="link" onClick={showPage}>Page</Button>
+        <Button look="link" onClick={toggleSideline}>{view === 'sideline' ? 'Follow' : 'Sideline'}</Button>
       </motion.nav>
-      <motion.section
-        className="panel"
-        style={{ height: PANEL_HEIGHT }}
-        aria-label="Job and timeline"
+      <Panel
+        className="watch"
+        label="Job and timeline"
+        height={PANEL_HEIGHT}
         initial={{ y: PANEL_HEIGHT }}
         animate={{ y: 0 }}
         transition={{ delay: 0.35, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
       >
-        <svg className="edge" viewBox="0 0 400 6" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 3.4C40 2.2 78 3.9 121 3.1S214 2 262 3.3s92 .9 138-.4" />
-        </svg>
         <Line />
         <Timeline />
         <Players />
-      </motion.section>
+      </Panel>
     </MotionConfig>
   )
 }

@@ -1,0 +1,14 @@
+/* The notebook's only colors and its one typeface. Everything in the interface uses these. */
+@font-face {
+  font-family: 'Patrick Hand SC';
+  src: url('/fonts/patrick-hand-sc-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  --paper: #f3eee2;
+  --ink: #1f1d1a;
+  /* Only for what is selected. */
+  --accent: #c23b2a;
+  --font: 'Patrick Hand SC', 'Comic Sans MS', cursive;
+}

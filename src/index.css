@@ -1,7 +1,5 @@
+/* Colors and type are defined once, in ui/kit/tokens.css. */
 :root {
-  --paper: #f3eee2;
-  --ink: #1f1d1a;
-  --accent: #c23b2a;
   color: var(--ink);
   background: var(--paper);
 }
