@@ -25,6 +25,38 @@ function identity(value: unknown) {
   return z.object({ id: z.string().catch(''), label: z.string().catch('') }).safeParse(value).data
 }
 
+function typeMessage(where: Path, missing: boolean): string {
+  const field = where.at(-1)
+  const parent = where.at(-2)
+  if (parent === 'players') return 'Enter the player details as an object.'
+  if (parent === 'actions') return 'Enter each action as an object.'
+  if (parent === 'events') return 'Enter each ball event as an object.'
+  if (parent === 'path') return 'Give each path point an x and y coordinate.'
+  if (where.includes('stroke')) return 'Each stroke sample needs two coordinates and a nonnegative time.'
+  if (where.includes('area')) return 'Give the guard area two x and two y coordinates.'
+  switch (field) {
+    case 'at':
+      if (missing) return 'Give the throw or handoff a time in seconds.'
+      return where[0] === 'ball' ? 'Use a number for the event time in seconds.' : 'Use a number for the start time in seconds.'
+    case 'facing': return 'Use a number for the starting direction in radians.'
+    case 'actions': return 'Choose a list of actions or leave the job undecided with null.'
+    case 'x': case 'y': return 'Use finite numbers for both coordinates.'
+    case 'for': return 'Give the duration as a number of seconds.'
+    case 'speed': return 'Give the speed as a number of yards per second.'
+    case 'depth': return 'Give the route depth as a number of yards.'
+    case 'backpedal': return 'Set backpedal to true or false.'
+    case 'players': return 'Provide a list of players.'
+    case 'path': return 'Provide a list of path points.'
+    case 'events': return 'Provide a list of ball events.'
+    case 'target': return 'Give the target as a player ID or the ball for a follow action.'
+    case 'to': return 'Give the player ID of the receiver.'
+    case 'start': case 'offset': return 'Give both an x and a y coordinate.'
+    case 'ball': return 'Give the ball a list of events.'
+    case 'route': return 'Give the route a name.'
+    default: return 'Enter text for the ' + field + ' field.'
+  }
+}
+
 function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
   const where = issue.path.map(k => typeof k === 'number' ? k : String(k))
   const players = (input as Partial<Play>)?.players
@@ -33,13 +65,20 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
     if (where[0] === 'players' && typeof where[1] === 'number') {
       player = identity(players[where[1]])
     } else if (where[0] === 'ball' && typeof where[2] === 'number') {
-      const to = (input as Play).ball?.events?.[where[2]]?.to
-      player = identity(players.find(p => p?.id === to))
+      const events = (input as Play).ball?.events
+      const index = where[2]
+      // The snap names its receiver. Later events name the previous recipient.
+      const owner = events?.[index]?.type === 'snap' ? index : index - 1
+      const id = events?.[owner]?.to
+      if (typeof id === 'string') player = identity(players.find(p => p?.id === id))
     }
   }
   const field = where.at(-1)
-  let message = 'Check the value of ' + (field ?? 'the play') + '.'
-  if (issue.code === 'unrecognized_keys') {
+  let message = 'Check the play format.'
+  if (issue.code === 'invalid_type') {
+    const value = where.reduce<unknown>((obj, key) => (obj as Record<string, unknown> | null)?.[key], input)
+    message = typeMessage(where, value === undefined)
+  } else if (issue.code === 'unrecognized_keys') {
     where.push(issue.keys[0])
     message = 'Remove the unknown field "' + issue.keys[0] + '".'
   } else if (field === 'players') message = 'A play needs 1 to 30 players.'
@@ -54,12 +93,11 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
   }
   else if (field === 'label') message = 'Use 1 to 3 characters for the label.'
   else if (field === 'why' || field === 'job') message = 'Use 1 to 90 characters for ' + field + '.'
-  else if (field === 'actions') message = 'Choose a list of actions or leave the job undecided with null.'
   else if (field === 'path') message = 'A run needs 1 to 200 path points.'
   else if (field === 'points') message = 'A stroke needs 2 to 2000 samples.'
   else if (field === 'speed') message = 'Run speed must be 1 to 11 yards per second.'
   else if (field === 'for') message = 'Duration must be over 0 and at most 20 seconds.'
-  else if (field === 'at') message = where[0] === 'ball'
+  else if (issue.code === 'too_small' && field === 'at') message = where[0] === 'ball'
     ? 'A throw or handoff must be after the snap.'
     : 'Start at or after 10 seconds before the snap.'
   else if (where.includes('stroke')) message = 'Each stroke sample needs two coordinates and a nonnegative time.'
@@ -163,17 +201,18 @@ function validate(play: Play) {
     const to = roster.get(event.to)
     const path = ['ball', 'events', i]
     const recipient = [...path, 'to']
-    if (!to) problems.push(error('missing-recipient', recipient, 'Choose a receiver in this play.', holder))
+    const actor = event.type === 'snap' ? to : holder
+    if (!to) problems.push(error('missing-recipient', recipient, 'Choose a receiver in this play.', actor))
     if (event.type === 'snap') {
-      if (i !== 0) problems.push(error('snap-order', path, 'The snap can only be the first event.', to))
-      if (to?.team === 'defense') problems.push(error('snap-team', recipient, 'Snap to a player on offense.', to))
+      if (i !== 0) problems.push(error('snap-order', path, 'The snap can only be the first event.', actor))
+      if (to?.team === 'defense') problems.push(error('snap-team', recipient, 'Snap to a player on offense.', actor))
     } else {
-      if (i === 0) problems.push(error('missing-snap', path, 'Start with a snap before a throw or handoff.', to))
-      if (event.at <= previous) problems.push(error('event-order', [...path, 'at'], 'Choose a time after the previous ball event.', to))
+      if (i === 0) problems.push(error('missing-snap', path, 'Start with a snap before a throw or handoff.', actor))
+      if (event.at <= previous) problems.push(error('event-order', [...path, 'at'], 'Choose a time after the previous ball event.', actor))
       previous = event.at
-      if (to && to === holder) problems.push(error('self-pass', recipient, 'Give the ball to another player.', to))
+      if (to && to === holder) problems.push(error('self-pass', recipient, 'Give the ball to another player.', actor))
       else if (event.type === 'handoff' && to && holder && to.team !== holder.team) {
-        problems.push(error('handoff-team', recipient, 'Hand off only to a teammate.', holder))
+        problems.push(error('handoff-team', recipient, 'Hand off only to a teammate.', actor))
       }
     }
     holder = to

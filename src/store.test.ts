@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest'
-import { eventsOf } from './engine'
+import { eventsOf } from './engine/legacy'
 import { BEFORE_SNAP, useStore } from './store'
 
 const s = () => useStore.getState()
