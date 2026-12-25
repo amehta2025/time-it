@@ -26,3 +26,4 @@ dist-ssr
 # Browser tests
 test-results
 playwright-report
+browser-output

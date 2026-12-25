@@ -17,6 +17,20 @@ export const OFFENSE = {
 export type Id = keyof typeof OFFENSE
 export const IDS = Object.keys(OFFENSE) as Id[]
 
+const BLOCK = 'Keep your defender away from the quarterback.'
+/** The line each player's view shows first in Dagger, before his job starts to matter (1.0 s at the earliest). */
+export const JOBS: Record<Id, string> = {
+  QB: 'Drop back and throw as X makes his cut.',
+  RB: 'Check for a blitz, then run to the right sideline.',
+  X: 'Run 15 yards, then cut inside.',
+  H: 'Sprint straight up the field.',
+  Y: 'Run a short route across to the left.',
+  Z: 'Run deep down the right side.',
+  LT: BLOCK, LG: BLOCK, C: BLOCK, RG: BLOCK, RT: BLOCK,
+}
+/** A moment when every player still shows his job rather than why it matters. */
+export const EARLY = 0.3
+
 /**
  * Where each player stands on the Dagger page, in yards from the ball. x is toward the offense's right,
  * y is downfield. This is what the page shows, written down here so the tests depend only on what is drawn.
@@ -53,11 +67,13 @@ export const jobLine = (page: Page) => page.locator('.line p')
 export async function watchFrames(page: Page) {
   await page.addInitScript(() => {
     const waiting = new Set<number>()
+    let ran = 0
     const request = window.requestAnimationFrame.bind(window)
     const cancel = window.cancelAnimationFrame.bind(window)
     window.requestAnimationFrame = (callback) => {
       const id = request((time) => {
         // Remove this frame only after it runs, so a loop that asks for the next frame never looks idle.
+        ran++
         try {
           callback(time)
         } finally {
@@ -71,7 +87,7 @@ export async function watchFrames(page: Page) {
       waiting.delete(id)
       cancel(id)
     }
-    Object.assign(window, { framesWaiting: () => waiting.size, quietChecks: 0 })
+    Object.assign(window, { framesWaiting: () => waiting.size, framesRun: () => ran, quietChecks: 0 })
   })
 }
 
@@ -102,8 +118,13 @@ export function collectErrors(page: Page) {
   return () => expect(errors, 'errors in the page').toEqual([])
 }
 
-/** Opens the notebook page and waits for the drawing to finish. */
-export async function open(page: Page) {
+/**
+ * Opens the notebook page and waits for the drawing to finish. With `clock`, the page runs on Playwright's
+ * clock, which keeps flowing until a test pauses it to step through frames exactly.
+ */
+export async function open(page: Page, { clock = false } = {}) {
+  // The clock replaces requestAnimationFrame, so it goes in first and the frame counter wraps it.
+  if (clock) await page.clock.install()
   await watchFrames(page)
   await page.goto('/')
   await expect(scene(page)).toHaveAccessibleName(/notebook/)
@@ -138,3 +159,41 @@ export async function expectPlayer(page: Page, id: Id) {
 }
 
 export const time = async (page: Page) => Number(await slider(page).inputValue())
+
+/** Stops the clock at `seconds` after the snap. The timeline must be showing. */
+export async function stopAt(page: Page, seconds: number, info: TestInfo) {
+  const pause = page.getByRole('button', { name: 'Pause' })
+  if (await pause.isVisible()) await press(pause, info)
+  await slider(page).fill(String(seconds))
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
+  expect(await time(page)).toBe(seconds)
+}
+
+/**
+ * Drags the timeline's thumb with a finger on a phone or the mouse on a desktop, from one fraction of the
+ * track to another. Touch goes through Chromium's touch input, so anything covering the track would block it.
+ */
+export async function dragTimeline(page: Page, from: number, to: number, info: TestInfo) {
+  const box = await slider(page).boundingBox()
+  if (!box) throw new Error('The timeline is not on screen.')
+  const y = box.y + box.height / 2
+  const at = (f: number) => box.x + box.width * f
+  const steps = 8
+  if (touch(info)) {
+    const cdp = await page.context().newCDPSession(page)
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4 }] })
+    await finger('touchStart', at(from))
+    for (let i = 1; i <= steps; i++) await finger('touchMove', at(from + ((to - from) * i) / steps))
+    await finger('touchEnd')
+    await cdp.detach()
+  } else {
+    await page.mouse.move(at(from), y)
+    await page.mouse.down()
+    await page.mouse.move(at(to), y, { steps })
+    await page.mouse.up()
+  }
+}
+
+/** How many animation frames have run since the page opened. */
+export const framesRun = (page: Page) => page.evaluate(() => (window as unknown as { framesRun: () => number }).framesRun())

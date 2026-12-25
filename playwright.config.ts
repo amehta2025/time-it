@@ -17,7 +17,8 @@ export default defineConfig({
   retries: 0,
   // WebGL is drawn on the CPU, so more workers only slow each other down.
   workers: 2,
-  timeout: 60_000,
+  // Software WebGL is slow: the longest normal test takes under a minute in CI, so allow twice that. No retries.
+  timeout: 120_000,
   reporter: ci ? [['list'], ['html', { open: 'never' }]] : 'list',
   expect: {
     timeout: 10_000,
