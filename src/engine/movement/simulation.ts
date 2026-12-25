@@ -148,7 +148,7 @@ function position(plan: Plan, t: number): Vec {
 
 // Frame times advance monotonically. Body and gaze can walk the knots
 // independently instead of searching the entire path twice per frame.
-function headingCursor() {
+function segmentCursor() {
   let last: Step | undefined
   let index = 0
   return (step: Step, t: number) => {
@@ -158,8 +158,12 @@ function headingCursor() {
     }
     const knots = step.knots!
     while (index + 2 < knots.length && knots[index + 1].t <= t) index++
-    return knots[index].dir + (step.backpedal ? Math.PI : 0)
+    return index
   }
+}
+
+function heading(step: Step, index: number) {
+  return step.knots![index].dir + (step.backpedal ? Math.PI : 0)
 }
 
 function approach(current: number, target: number, max: number) {
@@ -173,27 +177,31 @@ function orient(plan: Plan, { start, end, ball }: Simulation) {
   plan.facing = facing
   plan.looking = looking
   const { player, steps } = plan
-  const heading = headingCursor(), ahead = headingCursor()
+  const current = segmentCursor(), ahead = segmentCursor()
   facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
   for (let i = 1; i < n; i++) {
     const t = start + i * DT
     const step = stepAt(steps, t)
-    let body = facing[i - 1], target = body
-    if (step?.knots && t < step.end) {
-      body = approach(body, heading(step, t), BODY_TURN * DT)
-      const future = stepAt(steps, t + LOOK_EARLY)
-      const next = future?.knots && future.begin <= step.end && future.end > future.begin ? future : step
-      target = ahead(next, t + LOOK_EARLY)
-    }
+    let body = facing[i - 1]
+    const moving = step?.knots && t < step.end
+    const index = moving ? current(step, t) : undefined
+    if (index !== undefined) body = approach(body, heading(step, index), BODY_TURN * DT)
+
     // T7 adds block/follow targets and the holder while guarding, below
     // ball and throw-target priority and above the default heading.
-    const focus = ball?.gaze(player.id, t)
+    const focus = ball?.gaze(player.id, t, i)
+    let target: number | undefined
     if (focus) {
-      const here = position(plan, t)
-      if (distance(here, focus) > 0) target = angleTo(here, focus)
+      const here = step?.knots ? sample(step.knots, t, index) : step?.origin ?? player.start
+      if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
+    }
+    if (target === undefined && moving) {
+      const future = stepAt(steps, t + LOOK_EARLY)
+      const next = future?.knots && future.begin <= step.end && future.end > future.begin ? future : step
+      target = heading(next, ahead(next, t + LOOK_EARLY))
     }
     facing[i] = body
-    const gaze = approach(looking[i - 1], target, HEAD_TURN * DT)
+    const gaze = approach(looking[i - 1], target ?? body, HEAD_TURN * DT)
     looking[i] = approach(body, gaze, NECK)
   }
 }

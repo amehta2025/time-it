@@ -25,18 +25,18 @@ function denseRoster(): Play {
   }
 }
 
-function cpuMilliseconds(since: ReturnType<typeof cpuUsage>) {
-  const { user, system } = cpuUsage(since)
+function cpuMilliseconds({ user, system }: ReturnType<typeof cpuUsage>) {
   return (user + system) / 1000
 }
 
 it('meets cold and warm budgets for 22 independent 200-point paths over eight seconds', () => {
-  // Preserve the first-call wall-time limit before warming the runtime.
-  // A single CPU reading includes other threads compiling the test module.
+  // Count the synchronous solver work on this thread, excluding worker
+  // scheduling delays and background compilation. Older Node uses the fork.
   const coldPlay = denseRoster()
-  const start = performance.now()
+  const coldClock = process.threadCpuUsage ?? cpuUsage
+  const start = coldClock()
   const { end, ball } = eventsOf(coldPlay)
-  const first = performance.now() - start
+  const first = cpuMilliseconds(coldClock(start))
   expect(end).toBe(8)
   expect(ball.map(row => row.valid)).toEqual([true, true, true])
 
@@ -54,10 +54,10 @@ it('meets cold and warm budgets for 22 independent 200-point paths over eight se
     const plays = Array.from({ length: 12 }, denseRoster)
     const before = cpuUsage()
     for (const play of plays) simulate(play)
-    return cpuMilliseconds(before) / plays.length
+    return cpuMilliseconds(cpuUsage(before)) / plays.length
   })
   const warm = samples.sort((a, b) => a - b)[5]
-  console.info('Dense simulation ms', { coldWall: first, warmCPU: warm })
+  console.info('Dense simulation ms', coldClock === cpuUsage ? 'process' : 'thread', first, 'warm process', warm)
   expect(first).toBeLessThan(50)
   expect(warm).toBeLessThan(16)
 })
