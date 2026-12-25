@@ -203,3 +203,18 @@ it('delays the next action until the rusher is released and finishes the run', (
   expect(stateAt(p, 5).d.y).toBeGreaterThanOrEqual(CONTACT_GAP)
   expect(stateAt(p, wait.begin).d.y).toBe(-10)
 })
+
+it('keeps a close line disengaged before its block and repeats the same trace after the snap', () => {
+  const p = play(player('a', 0, -1, { do: 'block', target: 'd', at: 0 }),
+    player('d', 0, 1, { do: 'wait', at: -1, for: 1 }, { do: 'follow', target: 'a' }),
+    player('b', 2.2, -1))
+  const copy = structuredClone(p)
+  for (const t of [1, 0.3, 0, -DT, -1]) {
+    const state = stateAt(p, t)
+    expect(state.a.engaged).toBe(t < 0 ? null : 'd')
+    expect(state.d.engaged).toBe(t < 0 ? null : 'a')
+    expect(state.b.engaged).toBeNull()
+    expect(state).toEqual(stateAt(copy, t))
+  }
+  expect(pathOf(p, 'd')).toEqual(pathOf(copy, 'd'))
+})

@@ -180,10 +180,13 @@ function heading(step: Step, index: number) {
 }
 
 function approach(current: number, target: number, max: number) {
-  return current + Math.max(-max, Math.min(max, turn(current, target)))
+  const delta = turn(current, target)
+  if (delta > max) return current + max
+  if (delta < -max) return current - max
+  return current + delta
 }
 
-function orient(plan: Plan, { start, end, ball, plans }: Simulation) {
+function orient(plan: Plan, { start, end, ball, plans }: Simulation, holders: (Vec | null)[]) {
   const n = Math.ceil((end - start) / DT) + 1
   const facing = new Float64Array(n)
   const looking = new Float64Array(n)
@@ -191,24 +194,32 @@ function orient(plan: Plan, { start, end, ball, plans }: Simulation) {
   plan.looking = looking
   const { player, steps } = plan
   const current = segmentCursor(), ahead = segmentCursor()
+  const tick = DT, bodyTurn = BODY_TURN * tick, headTurn = HEAD_TURN * tick, neck = NECK
+  let stepIndex = -1
   facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
   for (let i = 1; i < n; i++) {
-    const t = start + i * DT
-    const step = steps.length === 1 && steps[0].begin <= t ? steps[0] : stepAt(steps, t)
+    const t = start + i * tick
+    while (stepIndex + 1 < steps.length && steps[stepIndex + 1].begin <= t) stepIndex++
+    const step = steps[stepIndex]
     let body = facing[i - 1]
     const active = step && t < step.end
-    const moving = active && step.knots
-    const index = moving ? (moving[i]?.t === t ? i : current(step, t)) : undefined
-    const travelling = index !== undefined && (step.do === 'run' ||
-      step.knots![index].speed > 0 || step.knots![index + 1]?.speed > 0)
-    if (travelling) body = approach(body, heading(step, index), BODY_TURN * DT)
+    const moving = active ? step.knots : undefined
+    const index = moving && moving[i]?.t !== t ? current(step, t) : i
+    const knot = moving?.[index]
+    const travelling = knot && (step.do === 'run' || knot.speed > 0 || moving?.[index + 1]?.speed > 0)
+    if (travelling) body = approach(body, heading(step, index), bodyTurn)
 
     let focus = ball?.gaze(player.id, t, i)
     if (!focus && active && step.do !== 'run' && step.do !== 'wait') {
       const action = player.actions![step.index]
       if (action.do === 'guard') {
-        const held = ball?.at(t)
-        if (held?.holder) focus = position(plans.get(held.holder)!, t)
+        // Guard gaze is shared even during a handoff, when the holder
+        // and the visually blended ball can be in different places.
+        if (holders[i] === undefined) {
+          const id = ball?.at(t).holder
+          holders[i] = id ? position(plans.get(id)!, t) : null
+        }
+        focus = holders[i] ?? undefined
       } else if (action.do === 'follow' || action.do === 'block') {
         const id = action.target ?? plan.contacts?.[i]?.id
         if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
@@ -217,8 +228,8 @@ function orient(plan: Plan, { start, end, ball, plans }: Simulation) {
     }
     let target: number | undefined
     if (focus) {
-      const here = moving && index !== undefined && moving[index].t === t ? moving[index]
-        : step?.knots ? sample(step.knots, t, index) : step?.origin ?? player.start
+      const here = knot && knot.t === t ? knot
+        : step?.knots ? sample(step.knots, t, moving ? index : undefined) : step?.origin ?? player.start
       if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
     }
     if (target === undefined && travelling) {
@@ -227,8 +238,8 @@ function orient(plan: Plan, { start, end, ball, plans }: Simulation) {
       target = heading(next, ahead(next, t + LOOK_EARLY))
     }
     facing[i] = body
-    const gaze = approach(looking[i - 1], target ?? body, HEAD_TURN * DT)
-    looking[i] = approach(body, gaze, NECK)
+    const gaze = approach(looking[i - 1], target ?? body, headTurn)
+    looking[i] = approach(body, gaze, neck)
   }
 }
 
@@ -236,10 +247,11 @@ function simulate(play: Play): Simulation {
   const cached = cache.get(play)
   if (cached) return cached
   const sim = solve(play)
+  const holders: (Vec | null)[] = []
   for (const plan of sim.plans.values()) {
     // Preserve an out-of-range start for diagnostics, with no playable duration.
     for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, sim.end)
-    orient(plan, sim)
+    orient(plan, sim, holders)
   }
   cache.set(play, sim)
   return sim
