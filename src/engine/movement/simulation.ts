@@ -26,7 +26,6 @@ export interface PathPiece { action: number; do: Action['do']; points: (Vec & { 
 export interface Step extends Interval {
   origin: Vec
   knots?: Knot[]
-  slowed?: boolean
   backpedal?: boolean
   open?: boolean
   cut?: number
@@ -73,9 +72,13 @@ function continuousRuns(actions: Action[], first: number, origin: Vec, begin: nu
 
 // Rebuild the remaining actions when a reactive endpoint or a block
 // changes the origin or time at which the next run starts.
-function schedule(plan: Plan, first: number, origin: Vec, time: number) {
+function schedule(plan: Plan, first: number, origin: Vec, time: number, remaining?: Vec[]) {
   const { player, steps } = plan
-  const actions = player.actions ?? []
+  let actions = player.actions ?? []
+  if (remaining) {
+    actions = actions.slice()
+    actions[first] = { ...actions[first] as Run, path: remaining }
+  }
   steps.length = first
   while (steps.length < actions.length) {
     const i = steps.length, a = actions[i]

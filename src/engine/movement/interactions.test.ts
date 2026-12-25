@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import * as interactions from './interactions'
 import {
-  DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
+  CONTACT_GAP, DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
   type Action, type Play, type Player,
 } from '..'
 
@@ -41,8 +42,8 @@ it('reacts to the snap after the delay and pursues the moving holder', () => {
 })
 
 it('holds until the first arrival, records reciprocal contact, then releases and recovers', () => {
-  const p = play(player('a', 0, 0, { do: 'block', for: 1 }), rush('d1', 6), rush('d2', 2))
-  const free = play(rush('d2', 2))
+  const p = play(player('a', 0, 0, { do: 'block', for: 1 }), rush('d1', 6), rush('d2', REACH + 0.9))
+  const free = play(rush('d2', REACH + 0.9))
   const t = momentOf(p, 'a')
   expect(t).toBeGreaterThan(0.4)
   expect(t).toBe(momentOf(p, 'd2'))
@@ -117,7 +118,7 @@ it('brakes at arm length and gives one partner the block on a tie', () => {
   const p = play(player('a', 0, 0, { do: 'block', target: 'd' }), player('d', 5, 0))
   const { a, d } = stateAt(p, 2.8)
   expect(a.engaged).toBe('d')
-  expect(d.x - a.x).toBeGreaterThan(0.9)
+  expect(d.x - a.x).toBeCloseTo(CONTACT_GAP, 2)
   expect(d.x - a.x).toBeLessThanOrEqual(REACH)
   const tied = play(player('a', 0, 0, { do: 'block' }), player('d1', 1, 0), player('d2', -1, 0))
   expect(stateAt(tied, 0).a.engaged).toBe('d1')
@@ -127,7 +128,7 @@ it('brakes at arm length and gives one partner the block on a tie', () => {
 it('keeps an engaged defender steering toward his own target at reduced pace', () => {
   const d = player('d', 0, 0, { do: 'follow', target: 'x' })
   const x = player('x', 10, 0)
-  const p = play(d, x, player('a', -0.1, 0, { do: 'block' }))
+  const p = play(d, x, player('a', -CONTACT_GAP, 0, { do: 'block' }))
   const state = stateAt(p, 0.4).d
   expect(state.engaged).toBe('a')
   expect(state.x).toBeGreaterThan(0)
@@ -146,4 +147,59 @@ it('extends pursuit through the actual catch and gives throw gaze priority over 
   expect(stateAt(p, 2).d2.looking).toBeCloseTo(Math.PI / 4)
   const { a, d2 } = stateAt(p, end - DT)
   expect(d2.looking).toBeCloseTo(Math.atan2(a.x - d2.x, a.y - d2.y))
+})
+
+it.each(['head-on', 'offset', 'targeted'])('maintains separation through %s contact', kind => {
+  const targeted = kind === 'targeted'
+  const x = kind === 'offset' ? 0.8 : 0
+  const blocker = player('a', 0, 0, { do: 'block', target: targeted ? 'd' : undefined, for: 5 })
+  const defender = targeted ? player('d', 0, 7) :
+    player('d', x, 6, { do: 'run', path: [{ x, y: -10 }] })
+  const p = play(blocker, defender)
+  let count = 0, closest = Infinity, sideways = 0
+  for (let i = 0; i < 600; i++) {
+    const { a, d } = stateAt(p, i * DT / 2)
+    if (!a.engaged) continue
+    count++
+    closest = Math.min(closest, Math.hypot(d.x - a.x, d.y - a.y))
+    sideways = Math.max(sideways, d.x - x)
+    if (kind === 'head-on') expect(d.y).toBeGreaterThan(a.y)
+  }
+  expect(count).toBeGreaterThan(50)
+  expect(closest).toBeGreaterThanOrEqual(CONTACT_GAP - 1e-9)
+  if (kind === 'offset') expect(sideways).toBeGreaterThan(0.5)
+})
+
+it('runs exactly one pursuit replay when the receiver follows his own incoming ball', () => {
+  const p = play(player('q', 0, -2), player('a', 4, 12, { do: 'follow', target: 'ball' }))
+  p.ball = { events: [{ type: 'snap', to: 'q' }, { type: 'throw', to: 'a', at: 1 }] }
+  const passes = vi.spyOn(interactions, 'interact')
+  try {
+    const { ball } = eventsOf(p)
+    expect(ball[1].valid).toBe(true)
+    expect(Number.isFinite(stateAt(p, ball[1].arrives).a.y)).toBe(true)
+    expect(passes).toHaveBeenCalledTimes(2)
+  } finally {
+    passes.mockRestore()
+  }
+})
+
+it('separates an initially overlapping pair without mutating either authored start', () => {
+  const p = play(player('a', 0, 0, { do: 'block' }), player('d', 0, 0))
+  const before = structuredClone(p)
+  const { a, d } = stateAt(p, 0)
+  expect(a.engaged).toBe('d')
+  expect(Math.hypot(a.x - d.x, a.y - d.y)).toBeCloseTo(CONTACT_GAP)
+  expect(p).toEqual(before)
+})
+
+it('delays the next action until the rusher is released and finishes the run', () => {
+  const d = rush('d', 6)
+  d.actions!.push({ do: 'wait', for: 1 })
+  const p = play(d, player('a', 0, 0, { do: 'block', for: 6 }))
+  const [run, wait] = eventsOf(p).actions.d
+  expect(run.end).toBeGreaterThan(6)
+  expect(wait.begin).toBe(run.end)
+  expect(stateAt(p, 5).d.y).toBeGreaterThanOrEqual(CONTACT_GAP)
+  expect(stateAt(p, wait.begin).d.y).toBe(-10)
 })

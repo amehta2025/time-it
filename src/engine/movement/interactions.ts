@@ -5,14 +5,17 @@ import { distance } from './geometry'
 import type { Plan, Step } from './simulation'
 import { BODIES, REACTION, sample, type Body, type Knot } from './track'
 
-export const REACH = 1.1
-export const RELEASE_REACH = 1.35
+// Normal 3D scale: 1.344 yd upright shoulder span plus room for lean.
+// Allow a full tick of closing at two top speeds before reaching the gap.
+export const CONTACT_GAP = 1.9
+export const REACH = 2.2
+export const RELEASE_REACH = 2.45
 export const CONTACT_SPEED = 0.35
 export const PUSH_TIME = 0.2
 const DELAY = Math.round(REACTION / DT)
 
 export interface Contact { id: string; push: number }
-type Schedule = (plan: Plan, first: number, origin: Vec, time: number) => void
+type Schedule = (plan: Plan, first: number, origin: Vec, time: number, remaining?: Vec[]) => void
 interface Mover {
   body: Body
   plan: Plan
@@ -24,6 +27,8 @@ interface Mover {
   action?: Action
   opponent?: Mover
   blocking?: Mover
+  run?: { step: Step; line: Knot[]; cursor: number; speed: number }
+  center: Vec
   lastTarget?: Vec
   vx: number
   vy: number
@@ -47,7 +52,10 @@ function guard(me: Mover, area: Extract<Action, { do: 'guard' }>['area']): Vec {
       }
     }
   }
-  return nearest ?? { x: (area.x[0] + area.x[1]) / 2, y: (area.y[0] + area.y[1]) / 2 }
+  if (nearest) return nearest
+  me.center.x = (area.x[0] + area.x[1]) / 2
+  me.center.y = (area.y[0] + area.y[1]) / 2
+  return me.center
 }
 
 // Retain existing pairs before considering new contacts. The release margin
@@ -69,6 +77,18 @@ function pair(blockers: Mover[], frame: number, time: number) {
         if (other.opponent) continue
         if (a.target && a.target !== other.plan.player.id) continue
         if (distance(me.here, other.here) > REACH) continue
+        // A play can start with the two pieces already overlapping.
+        // Separate the blocker without moving the authored opponent's path.
+        const d = distance(me.here, other.here)
+        if (d < CONTACT_GAP) {
+          const nx = d ? (me.here.x - other.here.x) / d : 0
+          const ny = d ? (me.here.y - other.here.y) / d : 1
+          me.here = { x: other.here.x + nx * CONTACT_GAP, y: other.here.y + ny * CONTACT_GAP }
+          const step = me.plan.steps[me.step]
+          if (step.knots) Object.assign(step.knots[step.knots.length - 1], me.here)
+          else step.origin = me.here
+          me.history[frame % DELAY] = me.here
+        }
         me.blocking = me.opponent = other
         other.opponent = me
         break
@@ -85,48 +105,84 @@ function pair(blockers: Mover[], frame: number, time: number) {
   }
 }
 
-// At contact or release keep the travelled prefix intact. Re-time the same
-// remaining line with a lower speed envelope, respecting braking and recovery.
-function changePace(me: Mover, step: Step, t: number, slowed: boolean,
-  free: WeakMap<Knot, number>, schedule: Schedule) {
-  const body = me.body
-  const steps = me.plan.steps
-  let next = step.index
-  let time = t
-  let point = sample(step.knots!, t)
-  let oldEnd = t
-  while (next < steps.length) {
-    const s = steps[next]
-    if (s.do !== 'run' || (next > step.index && s.begin !== oldEnd)) break
-    s.slowed = slowed
-    const cut = s.cut
-    const knots = s.knots!
-    oldEnd = s.end
-    let k = 1
-    if (next === step.index) {
-      while (k < knots.length && knots[k].t <= t) k++
-      if (knots[k - 1].t < t) knots.splice(k++, 0, point)
-    } else {
-      s.begin = time
-    }
-    for (; k < knots.length; k++) {
-      const p = knots[k]
-      const limit = free.get(p) ?? p.speed
-      free.set(p, limit)
-      const d = distance(point, p)
-      const goal = limit * (slowed ? CONTACT_SPEED : 1)
-      const low = Math.sqrt(Math.max(0, point.speed ** 2 - 2 * body.brake * d))
-      const high = Math.sqrt(point.speed ** 2 + 2 * body.accel * d)
-      p.speed = Math.min(limit, high, Math.max(low, goal))
-      time += 2 * d / (point.speed + p.speed)
-      if (p.t === cut) s.cut = time
-      p.t = time
-      point = p
-    }
-    s.end = time
-    next++
+// Clip against the tangent plane at the start of this tick. The defender
+// keeps the whole sideways step. Only the blocker may spend the clearance
+// between reach and the minimum gap. This works in either roster order.
+function project(me: Mover, h: number) {
+  const other = me.opponent!
+  const x = me.here.x - other.here.x, y = me.here.y - other.here.y
+  const d = Math.sqrt(x * x + y * y)
+  const closing = -(me.vx * x + me.vy * y) / d
+  const allowed = me.blocking ? Math.max(0, d - CONTACT_GAP) / h : 0
+  if (closing > allowed) {
+    me.vx += (closing - allowed) * x / d
+    me.vy += (closing - allowed) * y / d
   }
-  if (next < steps.length) schedule(me.plan, next, point, time)
+}
+
+// Keep the already travelled prefix. During a block the authored line
+// supplies the heading, but only actual progress consumes that line.
+function blockedRun(me: Mover, step: Step, t: number, until: number) {
+  const knots = step.knots!
+  if (!me.run) {
+    const point = sample(knots, t)
+    const next = knots.findIndex(p => p.t > t)
+    const line = [point, ...knots.splice(next)]
+    if (knots[knots.length - 1].t < t) knots.push(point)
+    me.run = { step, line, cursor: 1, speed: point.speed }
+    if (step.cut !== undefined && step.cut > t) step.cut = undefined
+  }
+  const run = me.run
+  const h = until - t
+  const from = run.line[run.cursor - 1], to = run.line[run.cursor]
+  const length = distance(from, to) || 1
+  const ux = (to.x - from.x) / length, uy = (to.y - from.y) / length
+  const limit = (me.action?.do === 'run' ? me.action.speed : undefined) ?? me.body.top
+  run.speed = Math.min(me.body.top, limit, run.speed + me.body.accel * h)
+  const left = (to.x - me.here.x) * ux + (to.y - me.here.y) * uy
+  const pace = Math.min(run.speed * CONTACT_SPEED, Math.max(0, left) / h)
+  me.vx = ux * pace
+  me.vy = uy * pace
+  project(me, h)
+  const speed = Math.hypot(me.vx, me.vy)
+  const dir = speed ? Math.atan2(me.vx, me.vy) : from.dir
+  const x = me.here.x + h * me.vx, y = me.here.y + h * me.vy
+  knots[knots.length - 1].dir = dir
+  knots.push({ x, y, speed, dir, t: until })
+  if ((x - to.x) * ux + (y - to.y) * uy >= -1e-9) {
+    if (run.cursor + 1 < run.line.length) run.cursor++
+    else if (distance({ x, y }, to) < 1e-9) {
+      step.end = until
+      me.run = undefined
+      me.vx = me.vy = 0
+      return
+    }
+  }
+  // Delay later steps too, so they cannot terminate the simulation
+  // while a runner is still held. Rebuild their exact times on release.
+  step.end += h
+  for (let i = step.index + 1; i < me.plan.steps.length; i++) {
+    const later = me.plan.steps[i]
+    later.begin += h
+    later.end += h
+  }
+}
+
+// Reconnect to the untravelled line from the real point of release.
+function resume(me: Mover, t: number, schedule: Schedule) {
+  const { step, line, cursor } = me.run!
+  const remaining = line.slice(cursor)
+  // If the contact ends exactly on the next point, do not introduce
+  // a microscopic reversal by aiming for it again.
+  if (remaining.length > 1 && distance(remaining[0], me.here) < 1e-9) remaining.shift()
+  schedule(me.plan, step.index, me.here, t, remaining)
+  const next = me.plan.steps[step.index]
+  next.begin = step.begin
+  next.origin = step.origin
+  next.cut = step.cut ?? next.cut
+  next.knots = step.knots!.concat(next.knots!.slice(1))
+  me.run = undefined
+  me.vx = me.vy = 0
 }
 
 // Track a desired velocity with bounded acceleration and braking. The
@@ -143,7 +199,7 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const away = last && d ? Math.max(0, ((target.x - last.x) * dx + (target.y - last.y) * dy) / (h * d)) : 0
   me.lastTarget = target
   // Aim to make contact at arm's length, not at the opponent's center.
-  const gap = s.do === 'block' ? Math.max(0, d - REACH) : d
+  const gap = s.do === 'block' ? Math.max(0, d - CONTACT_GAP) : d
   const speed = Math.min(top * resistance, d / h, away + Math.sqrt(2 * brake * gap), brake * (s.end - end))
   const scale = d ? speed / d : 0
   const ax = dx * scale - me.vx, ay = dy * scale - me.vy
@@ -152,6 +208,14 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const fraction = delta ? Math.min(1, Math.min(rate, grip) * h / delta) : 0
   me.vx += ax * fraction
   me.vy += ay * fraction
+  if (me.opponent) {
+    const magnitude = Math.sqrt(me.vx * me.vx + me.vy * me.vy)
+    if (magnitude > top * resistance) {
+      me.vx *= top * resistance / magnitude
+      me.vy *= top * resistance / magnitude
+    }
+    project(me, h)
+  }
   const v = Math.sqrt(me.vx * me.vx + me.vy * me.vy)
   const knots = s.knots ??= [{ x: s.origin.x, y: s.origin.y, speed: 0, dir: 0, t }]
   const prev = knots[knots.length - 1]
@@ -177,13 +241,13 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
   ball: BallPlan | undefined, problems: Problem[]) {
   const all = plans.map((plan): Mover => {
     plan.contacts = []
-    return { plan, body: BODIES[plan.player.role], next: undefined, rivals: [], action: undefined, blocking: undefined, opponent: undefined,
+    return { plan, center: { x: 0, y: 0 }, body: BODIES[plan.player.role], next: undefined,
+      rivals: [], action: undefined, blocking: undefined, opponent: undefined,
       history: [], here: plan.player.start, step: 0, vx: 0, vy: 0, outside: false }
   })
   for (const me of all) me.rivals = all.filter(m => m.plan.player.team !== me.plan.player.team)
   const blockers = all.filter(me => me.plan.steps.some(s => s.do === 'block'))
   const roster = new Map(all.map(m => [m.plan.player.id, m]))
-  const free = new WeakMap<Knot, number>()
   let end = duration()
   for (let frame = 0; start + frame * DT < end; frame++) {
     const t = start + frame * DT
@@ -204,12 +268,15 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
     for (const me of all) {
       const { steps, player } = me.plan
       const step = steps[me.step]
-      if (step?.do === 'run' && step.begin <= t) {
-        const slowed = !!me.opponent
-        if (slowed !== !!step.slowed) {
-          changePace(me, step, t, slowed, free, schedule)
-          end = duration()
-        }
+      if (step?.do === 'run' && step.begin <= t && me.opponent) {
+        blockedRun(me, step, t, until)
+        if (!me.run) schedule(me.plan, step.index + 1, step.knots!.at(-1)!, until)
+        end = duration()
+        continue
+      }
+      if (me.run) {
+        resume(me, t, schedule)
+        end = duration()
       }
       for (let i = me.step; i < steps.length && steps[i].begin < until; i++) {
         const s = steps[i], a = player.actions![i]
@@ -243,5 +310,11 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
         }
       }
     }
+  }
+  for (const me of all) {
+    if (!me.run) continue
+    const last = me.run.step.knots!.at(-1)!
+    me.here = last
+    resume(me, last.t, schedule)
   }
 }
