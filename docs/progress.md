@@ -17,7 +17,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T4 | UI kit | 2 | T2 | merged | — | #20 |
 | T5 | Ball engine | 3 | T3 | merged | — | #14 |
 | T6 | Stroke recognition | 3 | T1 | in progress | — | — |
-| T7 | Player interactions | 4 | T3, T5 | in review | Cold performance regression from contact model | #18 |
+| T7 | Player interactions | 4 | T3, T5 | merged | — | #18 |
 | T8 | Formations and editing | 4 | T1, T6 | not started | T6 | — |
 | T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
 | T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
@@ -220,3 +220,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-25 · Cold performance gate made robust (#16): median of five fresh processes in thread CPU time; CI median 22.8 ms against 50. T7 starts. Delays today: Codex usage limit (03:16–03:54 UTC) and a network outage on this machine (about 04:00–16:00 UTC).
 - 2026-12-25 · T2 merged (#12) after two Codex review rounds: exact job lines, real touch scrubbing, speed and camera-easing checks, first-draw idle rule; three consecutive green runs on bc8a656. `npm run test:browser` runs the phone and desktop suites; reference screenshots live in `e2e/screenshots/`. T4 starts. T7 in review: contact gap fixed overlap, cold performance being reduced.
 - 2026-12-25 · T4 merged (#20) after Codex review: kit imports React only, references unchanged, scrubber now 44 px tall. Player picker width and 16 px labels moved to T10. T6 started.
+- 2026-12-25 · T7 merged (#18) after four Claude review rounds: overlap between blockers and rushers fixed (gap against every opposing blocker), no pre-snap contact, no blocker jumps, optimizations proven bit-identical on 400 random plays. Contact rules and the full-line 60 ms cold budget written into the spec. T6 must rebase onto T7. Engine agent waits for T8 (frontend agent) before T9.

@@ -233,7 +233,8 @@ type BallEvent =
 | `no-actions` | warning | `H has no job yet.` |
 | `starts-late` | warning | `RB: step 2 starts at 1.4 s, not 1.0 s, because step 1 takes until then.` |
 | `overlap-start` | warning | `LG and C start on top of each other.` |
-| `leaves-field` | warning | `FS runs off the field at 4.2 s.` |
+| `leaves-field` | warning | `FS runs off the field at 4.2 s.` (follow, block and guard only; runs are kept on the field by `parsePlay`) |
+| `contact-start` | warning | `LG starts his block too close to DT and backs off.` |
 | `too-long` | error | `Z is still running at 20 s, the longest a play can last.` |
 | `ball-not-held` | error | `QB throws at 2.1 s, but the ball is in the air.` |
 | `handoff-too-far` | error | `QB hands off to RB at 0.9 s, but they are 3.4 yards apart.` |
@@ -356,7 +357,7 @@ interface Suggestion {
 
 ### Performance
 
-For 22 players each running a 200-point drawn path over about 8 seconds, in Node: a cold simulation takes under 50 ms of thread CPU time (the median of five fresh Node processes, each simulating the play once), and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). CPU time is used, not elapsed time, so other test files running alongside cannot make the gate fail. T20 checks the same play on an emulated mid-range phone profile.
+For 22 players each running a 200-point drawn path over about 8 seconds, in Node: a cold simulation takes under 50 ms of thread CPU time (the median of five fresh Node processes, each simulating the play once), and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). CPU time is used, not elapsed time, so other test files running alongside cannot make the gate fail. T20 checks the same play on an emulated mid-range phone profile. A heavier stress case, a full offensive line in contact with timed blocks and rushers, has a cold budget of 60 ms and the same warm budget, because most of its cold time is V8 compiling the contact code on first use.
 
 ## 6. Movement rules
 
@@ -382,9 +383,24 @@ These are the only rules the engine uses to move people. Constants are chosen in
 
 **Running a path.** The player runs exactly the authored path, except that sharp corners are rounded with a radius of at most `CUT_RADIUS` (0.5 yards). That is the only change the engine may make to geometry, and `pathOf` shows it.
 
-**Following.** He steers toward `target + offset` with his body's limits and a reaction delay of `REACTION` (0.2 s): he responds to where the target was 0.2 s ago.
+**Following.** He steers toward `target + offset` with his body's limits and a reaction delay of `REACTION` (0.2 s): he responds to where the target was 0.2 s ago. Following the ball uses one replay of the simulation to know where the ball will be.
 
-**Blocking.** Contact starts when two players are within `REACH`. While in contact, the defender's own action still steers him, but his movement is reduced. The contact model and its constants are defined by T7.
+**Blocking.** Contact is a physical rule. It never decides who wins a block.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `REACH` | 2.2 yd | Contact starts when a blocker and an opponent are this close (arm's length for the 3D pieces). |
+| `RELEASE_REACH` | 2.45 yd | Contact ends when they are this far apart, so it does not flicker. |
+| `CONTACT_GAP` | 1.9 yd | Centres never get closer than this while a block is active: the leaning shoulders of the 3D pieces just touch. |
+| `CONTACT_SPEED` | 0.35 | An engaged defender moves at this fraction of his normal step. |
+| `PUSH_TIME` | 0.2 s | `push` ramps from 0 to 1 over this time from contact. It is the same for every contact. |
+
+- No contact before the snap. A pre-snap block action can begin (the blocker sets), but contact starts at `t = 0`.
+- The gap applies between a player and **every** opposing player who has an active block action within `REACH`, not only his partner, resolved in roster order. Players with no block action are never constrained, so receivers who cross keep their drawn paths.
+- An engaged defender is still steered by his own action. The part of his step toward a blocker is removed and the sideways part kept, so he slides around a blocker rather than through him. Head-on against an open-ended block, he is held while the block lasts.
+- An untargeted block holds its spot and engages the first opponent to arrive (ties by roster order). A targeted block moves to its target and stops at the gap. Two blockers on one defender form a double team.
+- `engaged` shows one partner, the nearest; `push` is 0 to 1.
+- A block that begins inside the gap eases apart at the blocker's body limits, never jumping, and `checkPlay` warns `contact-start`.
 
 **Guarding.** As in the action table. Nearest means straight-line distance; ties go to the first player in array order.
 
