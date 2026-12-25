@@ -2,6 +2,7 @@ import { MAX_TIME, type BallEvent, type Play, type Player, type Vec } from '../s
 import type { Problem } from '../schema/parsePlay'
 import { distance, lerp } from './geometry'
 
+export const HANDOFF_BLEND = 0.15
 export const HANDOFF_REACH = 1.5
 export const HAND_HEIGHT = 1.9
 const GRAVITY = 10.7
@@ -34,6 +35,7 @@ type Position = (id: string, time: number) => Vec
 interface Transfer {
   row: BallRow
   release: Vec
+  offset: Vec
   catchPoint: Vec
 }
 
@@ -73,6 +75,14 @@ function lastRelease(transfers: Transfer[], t: number) {
 function state(transfer: Transfer | undefined, t: number, position: Position): BallState {
   if (!transfer) return { ...ORIGIN, height: 0, holder: null }
   const { row, release, catchPoint } = transfer
+  // Possession changes at release. During the visual exchange both hands
+  // keep moving, and any offset from an interrupted exchange fades to zero.
+  if (row.type === 'handoff' && row.from && t < row.at + HANDOFF_BLEND) {
+    const passer = position(row.from, t)
+    const from = { x: passer.x + transfer.offset.x, y: passer.y + transfer.offset.y }
+    const point = lerp(from, position(row.to, t), (t - row.at) / HANDOFF_BLEND)
+    return { ...point, height: HAND_HEIGHT, holder: row.to }
+  }
   if (t >= row.arrives) {
     const { x, y } = position(row.to, t)
     return { x, y, height: HAND_HEIGHT, holder: row.to }
@@ -159,52 +169,53 @@ export function planBall(play: Play, position: Position, boundaries: Boundaries,
     const { type, to } = event
     const at = event.type === 'snap' ? 0 : event.at
     const receiver = roster.get(to)!
-    const prior = transfers.at(-1)?.row
+    const previous = transfers.at(-1)
+    const prior = previous?.row
     const passer = prior && roster.get(prior.to)
     const from = passer && at >= ready ? passer.id : null
     const row: BallRow = { type, from, to, at, arrives: at, valid: false }
     rows.push(row)
     last = Math.max(last, at)
-    function report(code: string, message: string, player = passer ?? receiver) {
-      problems.push({ level: 'error', code, player: player.id, where: ['ball', 'events', index], message })
+    const actor = passer ?? receiver
+    function report(code: string, message: string) {
+      problems.push({ level: 'error', code, player: actor.id, where: ['ball', 'events', index], message })
     }
 
     // A skipped event never becomes the source of the next transfer.
     if (type !== 'snap' && passer) {
       const canHandoff = type === 'handoff' && passer.team === receiver.team && passer.id !== to
+      const verb = type === 'throw' ? ' throws' : ' hands off'
       if (!from) {
-        const verb = type === 'throw' ? ' throws' : ' hands off'
         report('ball-not-held', passer.label + verb + ' at ' + at.toFixed(1) + ' s, but the ball is in the air.')
         if (canHandoff) handoffs.push({ index, from: passer, to: receiver, ready })
         continue
       }
       if (from === to) {
-        report('self-pass', passer.label + ': Give the ball to another player.')
+        report('self-pass', passer.label + verb + ' to himself at ' + at.toFixed(1) + ' s.')
         continue
       }
       if (type === 'handoff' && !canHandoff) {
-        report('handoff-team', passer.label + ': Hand off only to a teammate.')
+        report('handoff-team', passer.label + ' hands off to ' + receiver.label + ' at ' + at.toFixed(1) +
+          ' s, but ' + receiver.label + ' is on the other team.')
         continue
       }
     }
 
-    const release = from ? position(from, Math.min(at, MAX_TIME)) : ORIGIN
-    if (type !== 'handoff') row.arrives = arrival(at, release, to, type === 'snap', position)
+    const hand = from ? position(from, Math.min(at, MAX_TIME)) : ORIGIN
+    if (type !== 'handoff') row.arrives = arrival(at, hand, to, type === 'snap', position)
     last = Math.max(last, row.arrives)
     if (row.arrives > MAX_TIME) {
       if (type === 'throw') {
-        report('catch-unreachable', 'The throw to ' + receiver.label + ' at ' + at.toFixed(1) +
-          ' s cannot reach him before the play ends.', receiver)
-      }
-      const actor = passer ?? receiver
-      if (!problems.some(p => p.code === 'too-long' && p.player === actor.id)) {
+        report('catch-unreachable', actor.label + ' throws to ' + receiver.label + ' at ' + at.toFixed(1) +
+          ' s, but the ball cannot reach ' + receiver.label + ' before the play ends.')
+      } else if (!problems.some(p => p.code === 'too-long' && p.player === actor.id)) {
         report('too-long', actor.label + ': The ball event ends after 20 s, the longest a play can last.')
       }
       continue
     }
     const catchPoint = position(to, row.arrives)
     if (type === 'handoff' && passer) {
-      const gap = distance(release, catchPoint)
+      const gap = distance(hand, catchPoint)
       if (gap > HANDOFF_REACH) {
         report('handoff-too-far', passer.label + ' hands off to ' + receiver.label + ' at ' + at.toFixed(1) +
           ' s, but they are ' + gap.toFixed(1) + ' yards apart.')
@@ -214,7 +225,12 @@ export function planBall(play: Play, position: Position, boundaries: Boundaries,
     }
 
     row.valid = true
-    transfers.push({ row, release, catchPoint })
+    // A quick second transfer starts wherever the ball actually is.
+    // Reach and flight time still use the holder's position per section 4.
+    const release = prior?.type === 'handoff' && at < prior.at + HANDOFF_BLEND
+      ? state(previous, at, position) : hand
+    const offset = { x: release.x - hand.x, y: release.y - hand.y }
+    transfers.push({ row, release, offset, catchPoint })
     ready = row.arrives
     if (type === 'throw') firstThrow ??= row
     if (from && !moments.has(from)) moments.set(from, at)

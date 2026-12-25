@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import {
-  ballAt, checkPlay, DT, eventsOf, HAND_HEIGHT, HANDOFF_REACH, MAX_TIME, momentOf, NECK,
+  ballAt, checkPlay, DT, eventsOf, HAND_HEIGHT, HANDOFF_BLEND, HANDOFF_REACH, MAX_TIME, momentOf, NECK,
   parsePlay, pathOf, stateAt, suggested, type BallEvent, type Play, type Player,
 } from '..'
 
@@ -63,7 +63,9 @@ it('passes possession instantly at the exact snap arrival and reach boundary', (
   const p = play(snap, give(0.25), pass(1))
   p.players[1].start.x = HANDOFF_REACH
   expect(ballAt(p, 0.25 - DT).holder).toBeNull()
-  expect(ballAt(p, 0.25)).toEqual({ x: 1.5, y: -5, holder: 'rb', height: HAND_HEIGHT })
+  expect(ballAt(p, 0.25)).toEqual({ x: 0, y: -5, holder: 'rb', height: HAND_HEIGHT })
+  expect(momentOf(p, 'rb')).toBe(0.25)
+  expect(ballAt(p, 0.25 + HANDOFF_BLEND)).toEqual({ x: 1.5, y: -5, holder: 'rb', height: HAND_HEIGHT })
   expect(rows(p)[1]).toEqual({ type: 'handoff', from: 'qb', to: 'rb', at: 0.25, arrives: 0.25, valid: true })
   expect(rows(p)[2].from).toBe('rb')
   expect(checkPlay(p)).toEqual([])
@@ -138,6 +140,7 @@ it('rejects a self-transfer caused by an earlier skipped event', () => {
   const p = play(snap, give(1, 'x'), pass(2, 'qb'))
   expect(parsePlay(p).ok).toBe(true)
   expect(checkPlay(p).map(problem => problem.code)).toEqual(['handoff-too-far', 'self-pass'])
+  expect(checkPlay(p)[1].message).toBe('QB throws to himself at 2.0 s.')
   expect(ballAt(p, 3).holder).toBe('qb')
 })
 
@@ -146,10 +149,10 @@ it('skips an unreachable catch and never puts that throw in flight', () => {
   const result = rows(p)[1]
   expect(result.valid).toBe(false)
   expect(result.arrives).toBeGreaterThan(MAX_TIME)
-  expect(checkPlay(p)).toContainEqual({
-    code: 'catch-unreachable', player: 'x', level: 'error', where: ['ball', 'events', 1],
-    message: 'The throw to X at 19.9 s cannot reach him before the play ends.',
-  })
+  expect(checkPlay(p)).toEqual([{
+    code: 'catch-unreachable', player: 'qb', level: 'error', where: ['ball', 'events', 1],
+    message: 'QB throws to X at 19.9 s, but the ball cannot reach X before the play ends.',
+  }])
   expect(ballAt(p, MAX_TIME).holder).toBe('qb')
   expect(momentOf(p, 'x')).toBe(0)
 })
@@ -267,4 +270,63 @@ it('looks at the target before an early throw except during the incoming snap', 
   expect(stateAt(p, -0.2).qb.looking).toBeCloseTo(Math.PI / 4)
   expect(stateAt(p, 0.2).qb.looking).toBeCloseTo(0)
   expect(stateAt(p, 0.5).qb.looking).toBeCloseTo(Math.PI / 4)
+})
+
+it('tracks both moving players and limits the step across a full-reach handoff', () => {
+  const p = play(snap, give(1))
+  p.players[1].start.x = HANDOFF_REACH
+  p.players[0].actions = [{ do: 'run', at: 1, path: [{ x: 0, y: 5 }] }]
+  p.players[1].actions = [{ do: 'run', at: 1, path: [{ x: HANDOFF_REACH, y: -15 }] }]
+  expect(HANDOFF_BLEND).toBe(0.15)
+  let previous = ballAt(p, 1 - DT)
+  expect(previous.holder).toBe('qb')
+  for (let frame = 0; frame <= 10; frame++) {
+    const t = 1 + frame * DT
+    const ball = ballAt(p, t)
+    const { qb, rb } = stateAt(p, t)
+    const u = Math.min(1, (t - 1) / HANDOFF_BLEND)
+    expect(ball.holder).toBe('rb')
+    expect(ball.height).toBe(HAND_HEIGHT)
+    expect(ball.x).toBeCloseTo(qb.x * (1 - u) + rb.x * u, 9)
+    expect(ball.y).toBeCloseTo(qb.y * (1 - u) + rb.y * u, 9)
+    // 1.5 yd over nine frames plus the motion of the hands.
+    expect(Math.hypot(ball.x - previous.x, ball.y - previous.y)).toBeLessThan(0.18)
+    previous = ball
+  }
+})
+
+it('keeps the ball continuous through overlapping exchanges and an immediate throw', () => {
+  const p = play(snap, give(1), give(1.05, 'qb'), pass(1.1))
+  expect(checkPlay(p)).toEqual([])
+  for (const t of [1, 1.05, 1.1]) {
+    const before = ballAt(p, t - 1e-8)
+    const now = ballAt(p, t)
+    expect(now.x).toBeCloseTo(before.x, 6)
+    expect(now.y).toBeCloseTo(before.y, 6)
+  }
+  expect(ballAt(p, 1.05).holder).toBe('qb')
+  expect(ballAt(p, 1.1).holder).toBeNull()
+  const { arrives } = rows(p)[3]
+  expect(arrives - 1.1).toBeCloseTo(0.1 + 0.046 * Math.hypot(10, 10), 9)
+  expect(ballAt(p, arrives).holder).toBe('x')
+})
+
+it('names the actual passer when a skipped transfer would lead to a self-handoff', () => {
+  const p = play(snap, give(0.8, 'x'), give(1, 'qb'))
+  expect(parsePlay(p).ok).toBe(true)
+  expect(checkPlay(p)[1]).toEqual({
+    code: 'self-pass', player: 'qb', level: 'error', where: ['ball', 'events', 2],
+    message: 'QB hands off to himself at 1.0 s.',
+  })
+})
+
+it('names the actual passer and opponent after a skipped interception', () => {
+  const p = play(snap, pass(0.1, 's'), give(1.2, 'cb'))
+  p.players.push({ ...player('s', 1, 12), team: 'defense', role: 'S' })
+  expect(parsePlay(p).ok).toBe(true)
+  expect(checkPlay(p)[1]).toEqual({
+    code: 'handoff-team', player: 'qb', level: 'error', where: ['ball', 'events', 2],
+    message: 'QB hands off to CB at 1.2 s, but CB is on the other team.',
+  })
+  expect(ballAt(p, 1.2).holder).toBe('qb')
 })

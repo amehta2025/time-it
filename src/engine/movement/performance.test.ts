@@ -6,6 +6,11 @@ import { DT, eventsOf, stateAt, type Play } from '..'
 function denseRoster(): Play {
   return {
     version: 1, id: 'dense', name: 'Dense paths',
+    ball: { events: [
+      { type: 'snap', to: '0' },
+      { type: 'handoff', to: '1', at: 0.75 },
+      { type: 'throw', to: '20', at: 2 },
+    ] },
     players: Array.from({ length: 22 }, (_, i) => {
       const x = -i / 2
       const path = Array.from({ length: 200 }, (_, j) => {
@@ -30,9 +35,10 @@ it('meets cold and warm budgets for 22 independent 200-point paths over eight se
   // A single CPU reading includes other threads compiling the test module.
   const coldPlay = denseRoster()
   const start = performance.now()
-  const end = eventsOf(coldPlay).end
+  const { end, ball } = eventsOf(coldPlay)
   const first = performance.now() - start
   expect(end).toBe(8)
+  expect(ball.map(row => row.valid)).toEqual([true, true, true])
 
   function simulate(p: Play) {
     eventsOf(p)
