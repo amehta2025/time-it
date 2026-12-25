@@ -47,10 +47,10 @@ export interface Track {
 
 // For an inscribed triangle, a chord spans twice the radius times the
 // sine of the opposite angle. Use authored neighbours, never speed samples.
-function gripLimit(a: Vec, b: Vec, c: Vec, grip: number) {
+function gripLimit(a: Vec, b: Vec, c: Vec, grip: number, ab = distance(a, b), bc = distance(b, c)) {
   const cross = Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x))
   if (cross === 0) return Infinity
-  const radius = distance(a, b) * distance(b, c) * distance(a, c) / (2 * cross)
+  const radius = ab * bc * distance(a, c) / (2 * cross)
   return Math.sqrt(grip * radius)
 }
 
@@ -58,21 +58,24 @@ const SHARP = Math.PI / 4
 
 // An incoming heading stays eligible for two yards after its vertex.
 // Track both extremes of unwrapped heading so opposite bends cancel.
-function sharpCuts(vertices: Vec[], headings: number[]) {
+function sharpCuts(lengths: number[], headings: number[], bends: number[]) {
   const cuts: number[] = []
-  const minima: number[] = [], maxima: number[] = []
-  const travelled = [0]
-  const unwrapped = [headings[0]]
+  const minima = new Int32Array(headings.length), maxima = new Int32Array(headings.length)
+  const travelled = new Float64Array(headings.length), unwrapped = new Float64Array(headings.length)
+  unwrapped[0] = headings[0]
+  let minEnd = 0, maxEnd = 0
   let low = 0, high = 0
   for (let i = 1; i < headings.length; i++) {
-    travelled.push(travelled[i - 1] + distance(vertices[i - 1], vertices[i]))
+    travelled[i] = travelled[i - 1] + lengths[i - 1]
     const incoming = unwrapped[i - 1]
-    const outgoing = incoming + turn(headings[i - 1], headings[i])
-    unwrapped.push(outgoing)
-    while (minima.length > low && unwrapped[minima[minima.length - 1] - 1] >= incoming) minima.pop()
-    while (maxima.length > high && unwrapped[maxima[maxima.length - 1] - 1] <= incoming) maxima.pop()
-    minima.push(i)
-    maxima.push(i)
+    const bend = turn(headings[i - 1], headings[i])
+    bends[i] = Math.abs(bend)
+    const outgoing = incoming + bend
+    unwrapped[i] = outgoing
+    while (minEnd > low && unwrapped[minima[minEnd - 1] - 1] >= incoming) minEnd--
+    while (maxEnd > high && unwrapped[maxima[maxEnd - 1] - 1] <= incoming) maxEnd--
+    minima[minEnd++] = i
+    maxima[maxEnd++] = i
     while (travelled[i] - travelled[minima[low]] > 2) low++
     while (travelled[i] - travelled[maxima[high]] > 2) high++
     if (outgoing - unwrapped[minima[low] - 1] >= SHARP - 1e-12 ||
@@ -80,8 +83,8 @@ function sharpCuts(vertices: Vec[], headings: number[]) {
       cuts.push(i)
       // Start a fresh window so overlapping samples of one turn don't
       // repeatedly lower the speed at every point along the bend.
-      low = minima.length
-      high = maxima.length
+      low = minEnd
+      high = maxEnd
     }
   }
   return cuts
@@ -112,12 +115,18 @@ function timeTrack(knots: Knot[], lengths: number[], ends: number[], runs: Run[]
 
 export function buildTrack(start: Vec, runs: Run[], body: Body, begin: number): Track {
   const vertices: Vec[] = [start]
+  // Reuse authored segment metrics for cut detection, curvature and
+  // subdivision. Rounded corners still need their own geometry.
+  const spans: number[] = [], headings: number[] = [], bends: number[] = []
   const owners: number[] = []
   const boundaries: number[] = []
   runs.forEach((run, index) => {
     for (const p of run.path) {
       const last = vertices[vertices.length - 1]
-      if (distance(last, p) < Number.EPSILON) continue
+      const span = distance(last, p)
+      if (span < Number.EPSILON) continue
+      spans.push(span)
+      headings.push(angleTo(last, p))
       vertices.push(p)
       owners.push(index)
     }
@@ -126,20 +135,19 @@ export function buildTrack(start: Vec, runs: Run[], body: Body, begin: number): 
 
   const knots: Knot[] = [{ x: start.x, y: start.y, speed: 0, dir: 0, t: begin }]
   const lengths = [0]
-  const headings = owners.map((_, i) => angleTo(vertices[i], vertices[i + 1]))
   const indices = [0]
-  const cuts = sharpCuts(vertices, headings)
+  const cuts = sharpCuts(spans, headings, bends)
   let nextCut = 0
-  function append(point: Vec, owner: number, straight: boolean) {
+  function append(point: Vec, owner: number, straight: boolean, segment?: number) {
     const from = knots[knots.length - 1]
-    const length = distance(from, point)
+    const length = segment === undefined ? distance(from, point) : spans[segment]
     if (!length) return
     // Keep an interior peak between stops, even on a very short run.
     // Already dense drawing samples need no extra subdivision.
     const count = straight ? Math.max(from.speed === 0 ? 2 : 1, Math.ceil(length / 0.5)) : 1
     const limit = Math.min(body.top, runs[owner].speed ?? body.top)
     from.speed = Math.min(from.speed, limit)
-    const dir = angleTo(from, point)
+    const dir = segment === undefined ? angleTo(from, point) : headings[segment]
     for (let i = 1; i <= count; i++) {
       const { x, y } = i === count ? point : lerp(from, point, i / count)
       knots[knots.length - 1].dir = dir
@@ -150,7 +158,7 @@ export function buildTrack(start: Vec, runs: Run[], body: Body, begin: number): 
 
   for (let i = 1; i < vertices.length; i++) {
     const a = vertices[i - 1], b = vertices[i], c = vertices[i + 1]
-    const bend = c ? Math.abs(turn(headings[i - 1], headings[i])) : 0
+    const bend = bends[i] ?? 0
     if (bend >= SHARP) {
       // A complete reversal has no tangent at the tip. Stop there and retrace.
       if (bend === Math.PI) {
@@ -170,10 +178,11 @@ export function buildTrack(start: Vec, runs: Run[], body: Body, begin: number): 
         })
       }
     } else {
-      append(b, owners[i - 1], true)
+      const rounded = bends[i - 1] >= SHARP && bends[i - 1] !== Math.PI
+      append(b, owners[i - 1], true, rounded ? undefined : i - 1)
       if (c && bend > 0) {
         const knot = knots[knots.length - 1]
-        knot.speed = Math.min(knot.speed, gripLimit(a, b, c, body.grip))
+        knot.speed = Math.min(knot.speed, gripLimit(a, b, c, body.grip, spans[i - 1], spans[i]))
       }
       indices.push(knots.length - 1)
     }
@@ -218,10 +227,15 @@ export function sample(knots: Knot[], t: number, index?: number): Knot {
   if (t >= last.t) return last
   const lo = index ?? segment(knots, t)
   const a = knots[lo], b = knots[lo + 1]
+  if (a.t === t) return a
+  return interpolate(a, b, t)
+}
+
+export function interpolate(a: Knot, b: Knot, t: number): Knot {
   const u = (t - a.t) / (b.t - a.t)
   const speed = a.speed + u * (b.speed - a.speed)
   // Integrate linear speed instead of sliding at average speed between knots.
-  const fraction = u * (a.speed + speed) / (a.speed + b.speed)
+  const fraction = a.speed + b.speed === 0 ? u : u * (a.speed + speed) / (a.speed + b.speed)
   return {
     x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction,
     dir: a.dir, speed, t,
