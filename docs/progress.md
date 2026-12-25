@@ -13,7 +13,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T0 | Specification | 0 | — | merged | — | #5, #6 |
 | T1 | Schema | 1 | T0 | merged | — | #7 |
 | T2 | Browser tests | 1 | T0 | in progress | — | — |
-| T3 | Movement | 2 | T1 | not started | T1 | — |
+| T3 | Movement | 2 | T1 | in progress | — | — |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
 | T5 | Ball engine | 3 | T3 | not started | T3 | — |
 | T6 | Stroke recognition | 3 | T1 | not started | Round 3 | — |
@@ -32,7 +32,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T19 | Drawing evaluation | 10 | T6, T13 | not started | T13 | — |
 | T20 | Production hardening | 11 | T1–T19 | not started | All | — |
 
-A task starts only when every task it depends on is merged and its round has begun. A round begins when the previous round is fully merged.
+A task starts when every task it depends on is merged and no in-flight task owns a file it needs (see "Shared files"). Rounds give the planned order and the shared-file owners; a task may start before the rest of the previous round merges if both conditions hold.
 
 ## Shared files
 
@@ -211,3 +211,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-24 · #5 merged. Approved decisions and operating model recorded in #6. Round 1 (T1, T2) starts.
 - 2026-12-24 · Agent table corrected to the repo owner's original assignments. T1 and T2 in progress.
 - 2026-12-24 · T1 merged (#7) after Claude review: no critical or high findings; medium M1 and lows L1, L2, L3, L5 fixed; L4 accepted; L6 moved to T10. One new low (guard-area message) goes to T3.
+- 2026-12-25 · Start rule is now dependency-driven. T3 starts; T2 is still in progress and shares no files with it.
