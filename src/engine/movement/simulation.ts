@@ -88,8 +88,9 @@ function schedule(player: Player, index: number, sim: Simulation): Plan {
           at.toFixed(1) + ' s, because step ' + i + ' takes until then.',
       })
     }
-    if (!step.open) sim.end = Math.max(sim.end, end + SETTLE)
-    if (!overTime && !step.open && end > MAX_TIME) {
+    const last = step.open ? begin : end
+    sim.end = Math.max(sim.end, last + SETTLE)
+    if (!overTime && last > MAX_TIME) {
       overTime = true
       sim.problems.push({
         code: 'too-long', level: 'error', player: id, where: [...where, 'actions', i],
@@ -197,7 +198,8 @@ function simulate(play: Play): Simulation {
   })
   sim.end = Math.min(MAX_TIME, sim.end)
   for (const plan of sim.plans.values()) {
-    for (const step of plan.steps) if (step.open) step.end = sim.end
+    // Preserve an out-of-range start for diagnostics, with no playable duration.
+    for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, sim.end)
     orient(plan, sim.start, sim.end)
   }
   cache.set(play, sim)

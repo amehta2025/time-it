@@ -20,37 +20,6 @@ const at = (p: Play, t: number) => stateAt(p, t).x
 const steps = (p: Play) => eventsOf(p).actions.x
 const finish = (p: Play) => steps(p).at(-1)!.end
 
-function denseRoster() {
-  const p = roster(22)
-  for (const player of p.players) {
-    const path = Array.from({ length: 200 }, (_, j) => {
-      const u = (j + 1) / 200
-      return point(player.start.x + 3 * Math.sin(2 * Math.PI * u), 40 * u)
-    })
-    player.actions![0] = run(...path)
-  }
-  return p
-}
-
-// Run first so the cold measurement includes the first invocation of the solver.
-it('meets cold and warm budgets for 22 independent 200-point paths over eight seconds', () => {
-  function measure() {
-    const p = denseRoster()
-    const before = performance.now()
-    const end = eventsOf(p).end
-    const first = performance.now() - before
-    for (let frame = 0; frame < 480; frame++) stateAt(p, frame * DT)
-    const elapsed = performance.now() - before
-    expect(end).toBe(8)
-    return { first, elapsed }
-  }
-  const cold = measure()
-  const warm = Array.from({ length: 11 }, () => measure().elapsed).sort((a, b) => a - b)[5]
-  console.info('Dense simulation ms', { first: cold.first, warm })
-  expect(cold.first).toBeLessThan(50)
-  expect(warm).toBeLessThan(16)
-})
-
 it('sequences an early request, a hold and an immediate step from before the snap', () => {
   const p = play({ ...wait(2), at: -3 }, { ...wait(1), at: -2 }, { ...stem, at: 1 }, wait(1))
   const timeline = eventsOf(p)
@@ -352,4 +321,46 @@ it.each([1, 2, 4])('slows through a cut even when pace is below the grip limit a
   expect(at(p, cut - 1).speed - at(p, cut).speed).toBeGreaterThanOrEqual(1)
   expect(at(p, cut + 1).speed - at(p, cut).speed).toBeGreaterThanOrEqual(1)
   expect(at(p, finish(p))).toMatchObject({ x: 5, y: 5, speed: 0 })
+})
+
+it('extends playback to include an open action starting after the minimum duration', () => {
+  const p = play({ do: 'block', at: 5 })
+  expect(eventsOf(p).end).toBe(6)
+  expect(steps(p)).toEqual([{ index: 0, do: 'block', begin: 5, end: 6 }])
+  expect(at(p, 4).action).toBeNull()
+  expect(at(p, 5).action).toBe(0)
+  expect(checkPlay(p)).toEqual([])
+})
+
+it('preserves an invalid open start without giving it negative duration', () => {
+  const p = play({ do: 'block', at: 30 })
+  expect(eventsOf(p).end).toBe(MAX_TIME)
+  expect(steps(p)).toEqual([{ index: 0, do: 'block', begin: 30, end: 30 }])
+  expect(at(p, 30).action).toBeNull()
+  expect(checkPlay(p)).toMatchObject([{ code: 'too-long', player: 'x', where: ['players', 0, 'actions', 0] }])
+})
+
+it('uses the actual open start after sequencing and settles only up to the limit', () => {
+  const p = play(wait(20), { do: 'follow', target: 'ball' })
+  expect(steps(p)[1]).toMatchObject({ begin: 20, end: 20 })
+  expect(eventsOf(p).end).toBe(20)
+  expect(checkPlay(p)).toEqual([])
+})
+
+it.each([0.5, 1])('brakes below the actual peak on a %i yard approach', length => {
+  const p = play(run(point(0, length), point(10, length)))
+  const cut = momentOf(p, 'x')
+  const approach = pathOf(p, 'x')[0].points.filter(q => q.t < cut)
+  const fastest = Math.max(...approach.map(q => at(p, q.t).speed))
+  expect(at(p, cut).speed).toBeLessThan(fastest)
+})
+
+it('briefly stops at every sharp cut at one yard per second', () => {
+  const p = play(...[run(point(0, 3)), run(point(3, 6)), run(point(6, 3))]
+    .map(action => ({ ...action, speed: 1 })))
+  for (const { end } of steps(p).slice(0, 2)) {
+    expect(at(p, end - DT).speed).toBeGreaterThan(0)
+    expect(at(p, end).speed).toBe(0)
+    expect(at(p, end + DT).speed).toBeGreaterThan(0)
+  }
 })

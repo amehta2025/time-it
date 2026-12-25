@@ -178,8 +178,10 @@ export function buildTrack(start: Vec, runs: Run[], body: Body, begin: number): 
       indices.push(knots.length - 1)
     }
     if (cuts[nextCut] === i) {
-      // Even at a walking pace grip alone may allow an unbroken cruise.
-      // Reserve one yard per second below the incoming run's speed limit.
+      // Reserve 1 yd/s below the incoming limit. At speed 1 the runner
+      // briefly stops at each sharp cut (45 degrees or more). On approaches
+      // shorter than about 1.5 yd he may never reach that limit, so the
+      // drop from his actual peak can be smaller than 1 yd/s.
       const incoming = runs[owners[i - 1]]
       const limit = Math.min(body.top, incoming.speed ?? body.top)
       const corner = knots[indices[i]]
