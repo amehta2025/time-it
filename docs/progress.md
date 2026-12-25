@@ -11,7 +11,7 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | ID | Task | Round | Depends on | Status | Blockers | PR |
 |---|---|---|---|---|---|---|
 | T0 | Specification | 0 | — | merged | — | #5, #6 |
-| T1 | Schema | 1 | T0 | in progress | — | — |
+| T1 | Schema | 1 | T0 | merged | — | #7 |
 | T2 | Browser tests | 1 | T0 | in progress | — | — |
 | T3 | Movement | 2 | T1 | not started | T1 | — |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
@@ -210,3 +210,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-24 · T0 opened as #5.
 - 2026-12-24 · #5 merged. Approved decisions and operating model recorded in #6. Round 1 (T1, T2) starts.
 - 2026-12-24 · Agent table corrected to the repo owner's original assignments. T1 and T2 in progress.
+- 2026-12-24 · T1 merged (#7) after Claude review: no critical or high findings; medium M1 and lows L1, L2, L3, L5 fixed; L4 accepted; L6 moved to T10. One new low (guard-area message) goes to T3.
