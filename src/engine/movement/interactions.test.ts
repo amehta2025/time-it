@@ -1,0 +1,149 @@
+import { expect, it } from 'vitest'
+import {
+  DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
+  type Action, type Play, type Player,
+} from '..'
+
+function player(id: string, x: number, y: number, ...actions: Action[]): Player {
+  const defense = id.startsWith('d')
+  return { id, label: id, team: defense ? 'defense' : 'offense', role: defense ? 'CB' : 'OL',
+    start: { x, y, facing: 0 }, actions }
+}
+
+const play = (...players: Player[]): Play => ({ version: 1, id: 'test', name: 'Drill', players })
+const guard: Action = { do: 'guard', area: { x: [-4, 4], y: [-3, 3] } }
+const rush = (id: string, y: number) => player(id, 0, y, { do: 'run', path: [{ x: 0, y: -10 }] })
+
+it('trails by twelve ticks per link regardless of roster or query order', () => {
+  const p = play(player('a', 0, 0, { do: 'run', path: [{ x: 0, y: 20 }] }),
+    player('d', 1, 0, { do: 'follow', target: 'a', offset: { x: 1, y: 0 } }),
+    player('dd', 2, 0, { do: 'follow', target: 'd', offset: { x: 1, y: 0 } }))
+  const q = play(...structuredClone(p.players).reverse())
+  expect(REACTION).toBe(0.2)
+  expect(stateAt(p, REACTION).d.y).toBe(0)
+  expect(stateAt(p, REACTION + DT).d.y).toBeGreaterThan(0)
+  for (const t of [2.5, 0.5, 1.3]) {
+    const states = stateAt(p, t)
+    expect(states).toEqual(stateAt(q, t))
+    expect(states.d.x).toBe(1)
+    expect(states.d.y).toBeCloseTo(stateAt(p, t - REACTION).a.y, 2)
+    expect(states.dd.y).toBeCloseTo(stateAt(p, t - 2 * REACTION).a.y, 2)
+  }
+})
+
+it('reacts to the snap after the delay and pursues the moving holder', () => {
+  const p = play(player('a', 0, -5, { do: 'run', path: [{ x: 15, y: -5 }] }),
+    player('d', 0, 0, { do: 'follow', target: 'ball' }))
+  p.ball = { events: [{ type: 'snap', to: 'a' }] }
+  expect(stateAt(p, 0.2).d.y).toBe(0)
+  expect(stateAt(p, 0.3).d.y).toBeLessThan(0)
+  expect(stateAt(p, 2).d.x).toBeGreaterThan(2)
+})
+
+it('holds until the first arrival, records reciprocal contact, then releases and recovers', () => {
+  const p = play(player('a', 0, 0, { do: 'block', for: 1 }), rush('d1', 6), rush('d2', 2))
+  const free = play(rush('d2', 2))
+  const t = momentOf(p, 'a')
+  expect(t).toBeGreaterThan(0.4)
+  expect(t).toBe(momentOf(p, 'd2'))
+  expect(stateAt(p, t - DT).a).toMatchObject({ x: 0, y: 0, engaged: null, push: 0 })
+  expect(stateAt(p, t - DT).d2.y).toBeGreaterThan(REACH)
+  const { a, d2 } = stateAt(p, t)
+  expect(d2.y).toBeLessThanOrEqual(REACH)
+  expect(a.engaged).toBe('d2')
+  expect(d2.engaged).toBe('a')
+  expect(a.push).toBeGreaterThan(0)
+  expect(a.push).toBe(d2.push)
+  expect(stateAt(p, 0.9).a.push).toBeCloseTo(1)
+  expect(stateAt(p, 0.9).d2.speed).toBeLessThan(stateAt(free, 0.9).d2.speed)
+  expect(stateAt(p, 1).d2).toMatchObject({ engaged: null, push: 0 })
+  expect(stateAt(p, 1.5).d2.speed).toBeGreaterThan(stateAt(p, 1).d2.speed)
+  expect(eventsOf(p).actions.d2[0].end).toBeGreaterThan(eventsOf(free).actions.d2[0].end)
+  expect(stateAt(p, 20).d2).toMatchObject({ x: 0, y: -10, speed: 0 })
+})
+
+it('targets only the named opponent and releases when separated', () => {
+  const p = play(player('a', 0, 0, { do: 'block', target: 'd2' }), player('d1', 0, 1),
+    player('d2', 3, 0, { do: 'run', at: 1.5, path: [{ x: 12, y: 0 }] }))
+  expect(stateAt(p, 0).a.engaged).toBeNull()
+  expect(stateAt(p, 0.5).a.x).toBeGreaterThan(0)
+  expect(stateAt(p, 1.4).a.engaged).toBe('d2')
+  const released = Array.from({ length: 120 }, (_, i) => stateAt(p, 1.5 + i * DT))
+    .find(s => !s.d2.engaged)
+  expect(released).toBeDefined()
+  expect(released!.d2.x - released!.a.x).toBeGreaterThan(REACH)
+})
+
+it('guards the center until inside, ignores teammates and outsiders, and breaks ties by array order', () => {
+  const d = player('d', 0, 0, guard)
+  const l = player('l', -2, 0), r = player('r', 2, 0)
+  expect(stateAt(play(d, player('d2', 1, 0), l, r), 0.5).d.x).toBeLessThan(0)
+  expect(stateAt(play(d, r, l), 0.5).d.x).toBeGreaterThan(0)
+  expect(stateAt(play(d, l, player('n', 0, 1)), 0.5).d.y).toBeGreaterThan(0)
+  const p = play(player('d', 0, -6, guard), player('a', 4.1, 1))
+  expect(stateAt(p, 0.5).d.x).toBe(0)
+  expect(stateAt(p, 2.9).d.y).toBeCloseTo(0, 2)
+})
+
+it('looks at the holder while guarding and the target while following or blocking', () => {
+  const p = play(player('d', 0, 0, guard), player('a', 5, 5),
+    player('d2', 2, 2, { do: 'follow', target: 'a', offset: { x: -3, y: -3 } }),
+    player('d3', 4, 4.6, { do: 'block', target: 'a' }))
+  p.ball = { events: [{ type: 'snap', to: 'a' }] }
+  const { d, d2, d3 } = stateAt(p, 1)
+  expect(d.looking).toBeCloseTo(Math.PI / 4)
+  expect(d2.looking).toBeCloseTo(Math.PI / 4)
+  expect(d3.looking).toBeCloseTo(Math.atan2(1, 0.4))
+  expect(d.facing).toBe(0)
+})
+
+it('builds the next run from the actual off-grid endpoint and reports a late start', () => {
+  const p = play(player('d', 0, 0, { do: 'follow', target: 'a', for: 1.009 },
+    { do: 'run', at: 1, path: [{ x: 10, y: 0 }] }), player('a', 8, 0))
+  const [follow, run] = pathOf(p, 'd')
+  expect(follow.points.at(-1)).toEqual(run.points[0])
+  expect(run.points[0].x).toBeGreaterThan(1)
+  expect(stateAt(p, 1.009).d.speed).toBe(0)
+  expect(checkPlay(p)).toMatchObject([{ code: 'starts-late', player: 'd' }])
+})
+
+it('reports leaving the field once with a player and time', () => {
+  const p = play(player('d', 26, 0, { do: 'follow', target: 'a', offset: { x: 5, y: 0 } }),
+    player('a', 25, 0))
+  expect(checkPlay(p)).toMatchObject([{ code: 'leaves-field', player: 'd', message: 'd runs off the field at 0.5 s.' }])
+})
+
+it('brakes at arm length and gives one partner the block on a tie', () => {
+  const p = play(player('a', 0, 0, { do: 'block', target: 'd' }), player('d', 5, 0))
+  const { a, d } = stateAt(p, 2.8)
+  expect(a.engaged).toBe('d')
+  expect(d.x - a.x).toBeGreaterThan(0.9)
+  expect(d.x - a.x).toBeLessThanOrEqual(REACH)
+  const tied = play(player('a', 0, 0, { do: 'block' }), player('d1', 1, 0), player('d2', -1, 0))
+  expect(stateAt(tied, 0).a.engaged).toBe('d1')
+  expect(stateAt(tied, 0).d2.engaged).toBeNull()
+})
+
+it('keeps an engaged defender steering toward his own target at reduced pace', () => {
+  const d = player('d', 0, 0, { do: 'follow', target: 'x' })
+  const x = player('x', 10, 0)
+  const p = play(d, x, player('a', -0.1, 0, { do: 'block' }))
+  const state = stateAt(p, 0.4).d
+  expect(state.engaged).toBe('a')
+  expect(state.x).toBeGreaterThan(0)
+  expect(state.x).toBeLessThan(stateAt(play(d, x), 0.4).d.x)
+  expect(state.y).toBe(0)
+})
+
+it('extends pursuit through the actual catch and gives throw gaze priority over a follow target', () => {
+  const p = play(player('q', 0, -2), player('a', 0, 10, { do: 'follow', target: 'x' }),
+    player('x', 15, 10), player('d', 0, -3, { do: 'follow', target: 'ball' }),
+    player('d2', 5, 0, { do: 'follow', target: 'x', offset: { x: -10, y: -10 } }))
+  p.ball = { events: [{ type: 'snap', to: 'q' }, { type: 'throw', to: 'a', at: 2.5 }] }
+  const { end, ball } = eventsOf(p)
+  expect(end).toBeCloseTo(ball[1].arrives + 1)
+  expect(pathOf(p, 'd')[0].points.at(-1)!.t).toBeCloseTo(end)
+  expect(stateAt(p, 2).d2.looking).toBeCloseTo(Math.PI / 4)
+  const { a, d2 } = stateAt(p, end - DT)
+  expect(d2.looking).toBeCloseTo(Math.atan2(a.x - d2.x, a.y - d2.y))
+})

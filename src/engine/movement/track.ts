@@ -218,10 +218,11 @@ export function sample(knots: Knot[], t: number, index?: number): Knot {
   if (t >= last.t) return last
   const lo = index ?? segment(knots, t)
   const a = knots[lo], b = knots[lo + 1]
+  if (a.t === t) return a
   const u = (t - a.t) / (b.t - a.t)
   const speed = a.speed + u * (b.speed - a.speed)
   // Integrate linear speed instead of sliding at average speed between knots.
-  const fraction = u * (a.speed + speed) / (a.speed + b.speed)
+  const fraction = a.speed + b.speed === 0 ? u : u * (a.speed + speed) / (a.speed + b.speed)
   return {
     x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction,
     dir: a.dir, speed, t,
