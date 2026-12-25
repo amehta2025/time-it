@@ -356,7 +356,7 @@ interface Suggestion {
 
 ### Performance
 
-For 22 players each running a 200-point drawn path over about 8 seconds, in Node: the first, uncached simulation takes under 50 ms of elapsed time, and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). T20 checks the same play on an emulated mid-range phone profile.
+For 22 players each running a 200-point drawn path over about 8 seconds, in Node: a cold simulation takes under 50 ms of thread CPU time (the median of five fresh Node processes, each simulating the play once), and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). CPU time is used, not elapsed time, so other test files running alongside cannot make the gate fail. T20 checks the same play on an emulated mid-range phone profile.
 
 ## 6. Movement rules
 
