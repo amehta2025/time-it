@@ -20,6 +20,37 @@ const at = (p: Play, t: number) => stateAt(p, t).x
 const steps = (p: Play) => eventsOf(p).actions.x
 const finish = (p: Play) => steps(p).at(-1)!.end
 
+function denseRoster() {
+  const p = roster(22)
+  for (const player of p.players) {
+    const path = Array.from({ length: 200 }, (_, j) => {
+      const u = (j + 1) / 200
+      return point(player.start.x + 3 * Math.sin(2 * Math.PI * u), 40 * u)
+    })
+    player.actions![0] = run(...path)
+  }
+  return p
+}
+
+// Run first so the cold measurement includes the first invocation of the solver.
+it('meets cold and warm budgets for 22 independent 200-point paths over eight seconds', () => {
+  function measure() {
+    const p = denseRoster()
+    const before = performance.now()
+    const end = eventsOf(p).end
+    const first = performance.now() - before
+    for (let frame = 0; frame < 480; frame++) stateAt(p, frame * DT)
+    const elapsed = performance.now() - before
+    expect(end).toBe(8)
+    return { first, elapsed }
+  }
+  const cold = measure()
+  const warm = Array.from({ length: 11 }, () => measure().elapsed).sort((a, b) => a - b)[5]
+  console.info('Dense simulation ms', { first: cold.first, warm })
+  expect(cold.first).toBeLessThan(50)
+  expect(warm).toBeLessThan(16)
+})
+
 it('sequences an early request, a hold and an immediate step from before the snap', () => {
   const p = play({ ...wait(2), at: -3 }, { ...wait(1), at: -2 }, { ...stem, at: 1 }, wait(1))
   const timeline = eventsOf(p)
@@ -102,14 +133,37 @@ it('obeys geometry, acceleration, braking and neck limits throughout a cut', () 
   }
 })
 
-it('keeps accelerating gently on long straights and respects both role and pace', () => {
+function peak(p: Play, index: number) {
+  const piece = pathOf(p, 'x').find(piece => piece.action === index)!
+  return Math.max(...piece.points.map(q => at(p, q.t).speed))
+}
+
+it.each([
+  ['dig', dig],
+  ['90-degree out', run(point(0, 10), point(-12, 10))],
+  ['45-degree break', run(point(0, 15), point(12, 27))],
+  ['60-yard go', run(point(0, 60))],
+] as const)('accelerates and stops on a %s, losing at least 1 yd/s at a cut', (_, route) => {
+  const p = play(route)
+  expect(at(p, 0).speed).toBe(0)
+  expect(at(p, 0.5).speed).toBeGreaterThan(1)
+  expect(peak(p, 0)).toBeLessThanOrEqual(BODIES.WR.top)
+  if (route.path.length > 1) {
+    const cut = momentOf(p, 'x')
+    const speed = at(p, cut).speed
+    expect(at(p, cut - 0.6).speed - speed).toBeGreaterThanOrEqual(1)
+    expect(at(p, cut + 0.6).speed - speed).toBeGreaterThanOrEqual(1)
+  } else {
+    expect(at(p, 3).speed).toBeCloseTo(BODIES.WR.top)
+    expect(at(p, 5).speed).toBeCloseTo(BODIES.WR.top)
+  }
+  expect(at(p, finish(p) - 0.5).speed).toBeGreaterThan(1)
+  expect(at(p, finish(p)).speed).toBe(0)
+})
+
+it('respects both role and pace on a long straight', () => {
   const long = run(point(0, 60))
   const p = play(long)
-  for (let t = 0; t + 0.5 < finish(p); t += DT) {
-    const speeds = [0, 0.25, 0.5].map(offset => at(p, t + offset).speed)
-    expect(Math.max(...speeds)).toBeLessThanOrEqual(BODIES.WR.top)
-    expect(new Set(speeds).size).toBeGreaterThan(1)
-  }
   const slow = play({ ...long, speed: 4 })
   expect(finish(slow)).toBeGreaterThan(finish(p))
   expect(at(slow, 4).speed).toBeLessThanOrEqual(4)
@@ -180,35 +234,30 @@ it.each([1, 10, 22, 30])('is deterministic for %i players, fresh copies and out-
   expect(eventsOf(p)).toStrictEqual(eventsOf(structuredClone(p)))
 })
 
-it('simulates 22 players for eight seconds under 16 ms on a warm runtime with fresh plays', () => {
-  const times: number[] = []
-  for (let i = 0; i < 11; i++) {
-    const p = roster(22)
-    const before = performance.now()
-    const end = eventsOf(p).end
-    for (let frame = 0; frame < 480; frame++) stateAt(p, frame * DT)
-    times.push(performance.now() - before)
-    expect(end).toBe(8)
-  }
-  const median = times.sort((a, b) => a - b)[5]
-  console.info('22 players / 8 seconds, median ms', median)
-  expect(median).toBeLessThan(16)
-})
 
-it('brakes into a slower joined run without cruising at its speed limit', () => {
+it('brakes into a slower joined run and stops at the end', () => {
   const p = play(stem, { ...run(point(0, 35)), speed: 3 })
   const join = steps(p)[1].begin
   expect(at(p, join - 1).speed).toBeGreaterThan(3)
   expect(at(p, join).speed).toBeGreaterThan(0)
   for (let t = join; t + 0.5 < finish(p); t += 0.1) {
     expect(at(p, t).speed).toBeLessThanOrEqual(3)
-    expect(at(p, t).speed).not.toBe(at(p, t + 0.5).speed)
   }
+  expect(at(p, join).speed).toBeCloseTo(3)
+  expect(at(p, finish(p)).speed).toBe(0)
 })
 
-it('includes settling time in the play budget', () => {
-  expect(checkPlay(play(wait(19)))).toEqual([])
-  expect(checkPlay(play(wait(19.5)))[0].code).toBe('too-long')
+it('clips settling and reports only the first overrun per player', () => {
+  for (const duration of [19, 19.5, 20]) {
+    const p = play(wait(duration))
+    expect(checkPlay(p)).toEqual([])
+    expect(eventsOf(p).end).toBe(MAX_TIME)
+  }
+  const p = play(wait(20), stem, wait(1), inside)
+  expect(checkPlay(p)).toEqual([{
+    level: 'error', player: 'x', where: ['players', 0, 'actions', 1], code: 'too-long',
+    message: 'X is still running at 20 s, the longest a play can last.',
+  }])
 })
 
 it('counts a 45 degree cut but preserves a shallower authored vertex', () => {
@@ -240,4 +289,67 @@ it('keeps cached results independent of output edits and immutable body limits',
   expect(at(p, 1)).toEqual(expected)
   expect(Object.isFrozen(BODIES)).toBe(true)
   expect(Object.values(BODIES).every(Object.isFrozen)).toBe(true)
+})
+
+
+it('does not slow an unconstrained third run after a timed join', () => {
+  const far = run(point(15, 40))
+  const free = play(stem, inside, far)
+  const requested = (steps(free)[0].end + finish(play(stem))) / 2
+  const timed = play(stem, { ...inside, at: requested }, far)
+  expect(steps(timed)[1].begin).toBeCloseTo(requested)
+  expect(peak(timed, 2)).toBeCloseTo(peak(free, 2), 6)
+  expect(peak(timed, 2)).toBeCloseTo(BODIES.WR.top)
+  expect(at(timed, requested).speed).toBeCloseTo(at(timed, requested - 1e-6).speed, 4)
+})
+
+function arc(radius: number, count: number, sweep: number, y = 0) {
+  return Array.from({ length: count }, (_, i) => {
+    const theta = sweep * (i + 1) / count
+    return point(radius * (1 - Math.cos(theta)), y + radius * Math.sin(theta))
+  })
+}
+
+it('uses the authored radius for sparse and dense semicircles', () => {
+  const expected = Math.min(BODIES.WR.top, Math.sqrt(BODIES.WR.grip * 5))
+  const speeds = [10, 160].map(n => peak(play(run(...arc(5, n, Math.PI))), 0))
+  for (const speed of speeds) expect(Math.abs(speed / expected - 1)).toBeLessThan(0.05)
+  expect(Math.abs(speeds[0] / speeds[1] - 1)).toBeLessThan(0.05)
+})
+
+it('finds a sharp cut spread across a dense two-yard bend but ignores wide arcs', () => {
+  const p = play(run(point(0, 12), ...arc(1, 80, Math.PI / 2, 12), point(12, 13)))
+  const cut = momentOf(p, 'x')
+  expect(cut).toBeGreaterThan(0)
+  expect(at(p, cut).y).toBeGreaterThan(12)
+  expect(at(p, cut).x).toBeLessThan(1)
+  expect(at(p, cut - 0.8).speed - at(p, cut).speed).toBeGreaterThanOrEqual(1)
+  expect(momentOf(play(run(...arc(5, 160, Math.PI))), 'x')).toBe(0)
+})
+
+it.each([NaN, Infinity, -Infinity])('maps non-finite time %s to the pre-snap start', t => {
+  const p = play({ ...stem, at: -2 })
+  expect(stateAt(p, t)).toStrictEqual(stateAt(p, -2))
+})
+
+it('normalizes both angles after interpolation across the negative pi boundary', () => {
+  const p = play(run(point(0, -10), point(-10, -10)))
+  p.players[0].start.facing = -Math.PI
+  expect(at(p, 0)).toMatchObject({ facing: Math.PI, looking: Math.PI })
+  for (let t = 0; t < finish(p); t += DT / 2) {
+    const { facing, looking } = at(p, t)
+    for (const a of [facing, looking]) {
+      expect(a).toBeGreaterThan(-Math.PI)
+      expect(a).toBeLessThanOrEqual(Math.PI)
+    }
+  }
+  expect(at(p, finish(p)).facing).toBeCloseTo(-Math.PI / 2)
+})
+
+it.each([1, 2, 4])('slows through a cut even when pace is below the grip limit at %i yd/s', speed => {
+  const p = play({ ...run(point(0, 5), point(5, 5)), speed })
+  const cut = momentOf(p, 'x')
+  expect(at(p, cut - 1).speed - at(p, cut).speed).toBeGreaterThanOrEqual(1)
+  expect(at(p, cut + 1).speed - at(p, cut).speed).toBeGreaterThanOrEqual(1)
+  expect(at(p, finish(p))).toMatchObject({ x: 5, y: 5, speed: 0 })
 })

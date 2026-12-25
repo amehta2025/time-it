@@ -1,7 +1,7 @@
-import { distance, turn } from '../legacy/movement/path'
+import { distance, normalize, turn } from './geometry'
 import { DT, MAX_TIME, MIN_LENGTH, SETTLE, type Action, type Play, type Player, type Run, type Vec } from '../schema/format'
 import type { Problem } from '../schema/parsePlay'
-import { BODIES, buildTrack, NECK, sample, segment, type Knot, type Track } from './track'
+import { BODIES, buildTrack, NECK, sample, type Knot, type Track } from './track'
 
 export interface PlayerState extends Vec {
   facing: number
@@ -62,21 +62,7 @@ function continuousRuns(actions: Action[], first: number, origin: Vec, begin: nu
     runs.push(a)
     track = undefined
   }
-  track ??= buildTrack(origin, runs, body, begin)
-  // Removing a stop can advance the crossing past an explicit earliest time.
-  // Uniformly stretch the joined clock so neither speed nor acceleration grows.
-  let scale = 1
-  for (let j = 1; j < runs.length; j++) {
-    const at = runs[j].at
-    const elapsed = track.knots[track.ends[j - 1]].t - begin
-    if (at !== undefined && elapsed > 0) scale = Math.max(scale, (at - begin) / elapsed)
-  }
-  if (scale > 1) for (const knot of track.knots) {
-    knot.t = begin + (knot.t - begin) * scale
-    knot.speed /= scale
-  }
-  if (track.cut !== undefined) track.cut = begin + (track.cut - begin) * scale
-  return track
+  return track ?? buildTrack(origin, runs, body, begin)
 }
 
 function schedule(player: Player, index: number, sim: Simulation): Plan {
@@ -91,6 +77,7 @@ function schedule(player: Player, index: number, sim: Simulation): Plan {
   let cut: number | undefined
   let time = actions[0]?.at ?? 0
   sim.start = Math.min(sim.start, time)
+  let overTime = false
   function add(step: Step) {
     const { index: i, begin, end } = step
     const at = actions[i].at
@@ -102,10 +89,13 @@ function schedule(player: Player, index: number, sim: Simulation): Plan {
       })
     }
     if (!step.open) sim.end = Math.max(sim.end, end + SETTLE)
-    if ((!step.open && end + SETTLE > MAX_TIME) || begin > MAX_TIME) sim.problems.push({
-      code: 'too-long', level: 'error', player: id, where: [...where, 'actions', i],
-      message: label + ': step ' + (i + 1) + ' needs more time than the 20 second play allows.',
-    })
+    if (!overTime && !step.open && end > MAX_TIME) {
+      overTime = true
+      sim.problems.push({
+        code: 'too-long', level: 'error', player: id, where: [...where, 'actions', i],
+        message: label + ' is still running at 20 s, the longest a play can last.',
+      })
+    }
     steps.push(step)
     time = end
   }
@@ -145,11 +135,20 @@ function stepAt(steps: Step[], t: number) {
   return steps[lo]
 }
 
-function heading(step: Step, t: number) {
-  const knots = step.knots!
-  // The last knot may already point down the next run.
-  const dir = knots[segment(knots, t)].dir
-  return dir + (step.backpedal ? Math.PI : 0)
+// Frame times advance monotonically. Body and gaze can walk the knots
+// independently instead of searching the entire path twice per frame.
+function headingCursor() {
+  let last: Step | undefined
+  let index = 0
+  return (step: Step, t: number) => {
+    if (step !== last) {
+      index = 0
+      last = step
+    }
+    const knots = step.knots!
+    while (index + 2 < knots.length && knots[index + 1].t <= t) index++
+    return knots[index].dir + (step.backpedal ? Math.PI : 0)
+  }
 }
 
 function approach(current: number, target: number, max: number) {
@@ -157,12 +156,15 @@ function approach(current: number, target: number, max: number) {
 }
 
 function orient(plan: Plan, start: number, end: number) {
+  // Head priorities 1-4 arrive with T5 (ball and throw target) and T7
+  // (block or follow target and the ball holder while guarding).
   const n = Math.ceil((end - start) / DT) + 1
   const facing = new Float64Array(n)
   const looking = new Float64Array(n)
   plan.facing = facing
   plan.looking = looking
   const { player, steps } = plan
+  const heading = headingCursor(), ahead = headingCursor()
   facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
   for (let i = 1; i < n; i++) {
     const t = start + i * DT
@@ -172,7 +174,7 @@ function orient(plan: Plan, start: number, end: number) {
       body = approach(body, heading(step, t), BODY_TURN * DT)
       const future = stepAt(steps, t + LOOK_EARLY)
       const next = future?.knots && future.begin <= step.end && future.end > future.begin ? future : step
-      target = heading(next, t + LOOK_EARLY)
+      target = ahead(next, t + LOOK_EARLY)
     }
     facing[i] = body
     const gaze = approach(looking[i - 1], target, HEAD_TURN * DT)
@@ -237,7 +239,7 @@ export function pathOf(play: Play, playerId: string): PathPiece[] {
 
 export function stateAt(play: Play, time: number): Record<string, PlayerState> {
   const { start, end, plans } = simulate(play)
-  const t = Math.max(start, Math.min(end, time))
+  const t = Number.isFinite(time) ? Math.max(start, Math.min(end, time)) : start
   const frame = (t - start) / DT
   const i = Math.floor(frame)
   const state: Record<string, PlayerState> = Object.create(null)
@@ -248,8 +250,8 @@ export function stateAt(play: Play, time: number): Record<string, PlayerState> {
     const j = Math.min(i + 1, facing.length - 1)
     state[id] = {
       x, y, speed: point?.speed ?? 0,
-      facing: facing[i] + (facing[j] - facing[i]) * (frame - i),
-      looking: looking[i] + (looking[j] - looking[i]) * (frame - i),
+      facing: normalize(facing[i] + (facing[j] - facing[i]) * (frame - i)),
+      looking: normalize(looking[i] + (looking[j] - looking[i]) * (frame - i)),
       action: step && t < step.end ? step.index : null,
       engaged: null, push: 0,
     }
