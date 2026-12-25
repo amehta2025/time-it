@@ -63,9 +63,24 @@ export const slider = (page: Page) => page.getByRole('slider', { name: 'Time in 
 export const pick = (page: Page, id: Id) => page.getByRole('group', { name: 'Players' }).getByRole('button', { name: OFFENSE[id] })
 export const jobLine = (page: Page) => page.locator('.line p')
 
-/** Counts animation frames that have been asked for and not yet run, so tests can wait for the picture to stop. */
+/**
+ * Counts animation frames that have been asked for and not yet run, so tests can wait for the picture to stop,
+ * and WebGL draw calls, so they can tell the scene has drawn at all.
+ */
 export async function watchFrames(page: Page) {
   await page.addInitScript(() => {
+    let draws = 0
+    for (const gl of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const) {
+        const proto = gl.prototype as unknown as Record<string, ((...args: unknown[]) => unknown) | undefined>
+        const draw = proto[name]
+        if (!draw) continue
+        proto[name] = function (this: unknown, ...args: unknown[]) {
+          draws++
+          return draw.apply(this, args)
+        }
+      }
+    }
     const waiting = new Set<number>()
     let ran = 0
     const request = window.requestAnimationFrame.bind(window)
@@ -87,20 +102,22 @@ export async function watchFrames(page: Page) {
       waiting.delete(id)
       cancel(id)
     }
-    Object.assign(window, { framesWaiting: () => waiting.size, framesRun: () => ran, quietChecks: 0 })
+    Object.assign(window, { framesWaiting: () => waiting.size, framesRun: () => ran, scenesDrawn: () => draws, quietChecks: 0 })
   })
 }
 
 /**
- * Waits until nothing is moving: fonts are loaded and no animation frame has been requested for
- * three checks in a row. The scene only draws on demand, so this means the camera and players have settled.
+ * Waits until nothing is moving: the scene has drawn at least once, fonts are loaded and no animation frame has
+ * been requested for three checks in a row. The scene only draws on demand, so this means the camera and players
+ * have settled. Without the first draw, a slow start could look idle before the scene has even begun.
  */
 export async function settled(page: Page) {
   await page.evaluate(() => Object.assign(window, { quietChecks: 0 }))
   await page.waitForFunction(
     () => {
-      const w = window as unknown as { framesWaiting: () => number; quietChecks: number }
-      w.quietChecks = w.framesWaiting() === 0 && document.fonts.status === 'loaded' ? w.quietChecks + 1 : 0
+      const w = window as unknown as { framesWaiting: () => number; scenesDrawn: () => number; quietChecks: number }
+      const quiet = w.scenesDrawn() > 0 && w.framesWaiting() === 0 && document.fonts.status === 'loaded'
+      w.quietChecks = quiet ? w.quietChecks + 1 : 0
       return w.quietChecks >= 3
     },
     null,
