@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePlay, PLAYER_IDS } from '../engine'
+import { parsePlay, PLAYER_IDS } from '../engine/legacy'
 import { dagger } from '../plays/dagger'
 import { drawPage } from './drawPage'
 import { textWidth, write } from './lettering'

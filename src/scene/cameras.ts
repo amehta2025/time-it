@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three'
-import type { PlayerState } from '../engine'
+import type { PlayerState } from '../engine/legacy'
 import { PANEL_HEIGHT } from '../store'
 
 /**
