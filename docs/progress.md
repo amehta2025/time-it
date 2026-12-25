@@ -15,9 +15,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T2 | Browser tests | 1 | T0 | in progress | — | — |
 | T3 | Movement | 2 | T1 | merged | — | #11 |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
-| T5 | Ball engine | 3 | T3 | in progress | — | — |
+| T5 | Ball engine | 3 | T3 | merged | — | #14 |
 | T6 | Stroke recognition | 3 | T1 | not started | Frontend agent busy with T2, then T4 | — |
-| T7 | Player interactions | 4 | T3, T5 | not started | T5 | — |
+| T7 | Player interactions | 4 | T3, T5 | not started | Cold performance gate fix first (engine agent) | — |
 | T8 | Formations and editing | 4 | T1, T6 | not started | T6 | — |
 | T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
 | T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
@@ -215,3 +215,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-24 · T1 merged (#7) after Claude review: no critical or high findings; medium M1 and lows L1, L2, L3, L5 fixed; L4 accepted; L6 moved to T10. One new low (guard-area message) goes to T3.
 - 2026-12-25 · Start rule is now dependency-driven. T3 starts; T2 is still in progress and shares no files with it.
 - 2026-12-25 · T3 merged (#11) after three Claude review rounds: one high (speed criterion tests) and five mediums fixed. Section 6 constants, play length rule and performance budget written into the spec. T5 starts.
+- 2026-12-25 · T5 merged (#14) after two Claude review rounds: handoff ball blend added, ball problems reworded, one problem per event. The single-sample cold performance gate (45 of 50 ms on CI, and the old wall-clock gate already flaked on main) is being made robust before T7.

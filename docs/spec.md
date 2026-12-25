@@ -201,13 +201,16 @@ type BallEvent =
 | Event | Rules | What happens |
 |---|---|---|
 | `snap` | First event if present. At most one. `to` is on offense. | The ball travels from `(0, 0)` to `to`. Flight time depends only on distance. He holds it on arrival. |
-| `handoff` | `at > 0`. Someone must be holding the ball at `at`. `to` is his teammate and not himself. The two must be within `HANDOFF_REACH` (1.5 yards). | Possession passes instantly. |
+| `handoff` | `at > 0`. Someone must be holding the ball at `at`. `to` is his teammate and not himself. The two must be within `HANDOFF_REACH` (1.5 yards). | Possession passes instantly. The ball itself moves from the passer's hands to the receiver's over `HANDOFF_BLEND` (0.15 s), following both players, so it never jumps. |
 | `throw` | `at > 0`. Someone must be holding the ball at `at`. `to` is any other player, including a defender for an interception the user wants. | The ball flies from the thrower to the point where `to` is at the catch. The catch time is the earliest `c > at` with `c - at = airTime(distance(thrower at at, receiver at c))`. He holds it from `c`. |
 
 - Events must be in strictly increasing time order.
 - With no `ball`, or `events: []`, the ball rests at `(0, 0)` all play.
 - Catches always succeed. The app does not decide outcomes.
-- `airTime(d) = 0.1 + 0.046 · d` seconds, fitted to 50 throws from a real NFL game. The snap formula is chosen in T5 and documented here when it merges.
+- `airTime(d) = 0.1 + 0.046 · d` seconds, fitted to 50 throws from a real NFL game.
+- Snap flight: `0.05 + 0.04 · d` seconds, where `d` is the distance to the receiver where he is when it arrives.
+- The ball is carried and caught at hand height, 1.9 yards. A throw's arc comes from gravity, 10.7 yd/s², and is never below the ground.
+- A ball event with a problem is skipped. Later events use whoever actually holds the ball.
 
 ### Where each check lives
 
@@ -234,7 +237,11 @@ type BallEvent =
 | `too-long` | error | `Z is still running at 20 s, the longest a play can last.` |
 | `ball-not-held` | error | `QB throws at 2.1 s, but the ball is in the air.` |
 | `handoff-too-far` | error | `QB hands off to RB at 0.9 s, but they are 3.4 yards apart.` |
-| `catch-unreachable` | error | `The throw to X at 2.5 s cannot reach him before the play ends.` |
+| `catch-unreachable` | error | `QB throws to X at 19.9 s, but the ball cannot reach X before the play ends.` |
+| `self-pass` | error | `QB hands off to himself at 1.0 s.` (reachable when a skipped event changes who holds the ball) |
+| `handoff-team` | error | `QB hands off to CB at 1.2 s, but CB is on the other team.` (same) |
+
+Ball problems name the player who has the ball (the passer), or the snap's receiver. Each ball event gets at most one problem.
 
 Problems name the player first and say what is wrong in one plain sentence.
 
@@ -334,7 +341,7 @@ interface Suggestion {
 | `stateAt` | Every player at time `t`. `t` is clamped to `[start, end]`. Total and deterministic. |
 | `ballAt` | Ball position, height above ground and holder at `t`. |
 | `eventsOf` | When each action and ball event begins and ends, after sequencing. |
-| `momentOf` | The moment his job matters, for the job card and camera: the first time he receives the snap, hands off, throws or catches the ball; otherwise his first sharp cut (a turn of 45° or more on a run); otherwise his first block contact; otherwise the start of his first action; otherwise `0`. |
+| `momentOf` | The moment his job matters, for the job card and camera: the first time he receives the snap, hands off, receives a handoff, throws or catches the ball; otherwise his first sharp cut (a turn of 45° or more on a run); otherwise his first block contact; otherwise the start of his first action; otherwise `0`. |
 | `pathOf` | The line he actually travels, split by action, with times. For `run` this is the authored path with corners rounded (below). For `follow`, `block` and `guard` it is the simulated trace. |
 | `suggested` | Deterministic suggestions, ordered by player then action then kind. Same play, same list. |
 | `readStroke` | Turns a raw stroke into a path and an optional route guess. Returns `null` for a tap (stroke shorter than 1 yard). |
