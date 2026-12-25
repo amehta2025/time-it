@@ -13,10 +13,10 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T0 | Specification | 0 | — | merged | — | #5, #6 |
 | T1 | Schema | 1 | T0 | merged | — | #7 |
 | T2 | Browser tests | 1 | T0 | in progress | — | — |
-| T3 | Movement | 2 | T1 | in progress | — | — |
+| T3 | Movement | 2 | T1 | merged | — | #11 |
 | T4 | UI kit | 2 | T2 | not started | T2 | — |
-| T5 | Ball engine | 3 | T3 | not started | T3 | — |
-| T6 | Stroke recognition | 3 | T1 | not started | Round 3 | — |
+| T5 | Ball engine | 3 | T3 | in progress | — | — |
+| T6 | Stroke recognition | 3 | T1 | not started | Frontend agent busy with T2, then T4 | — |
 | T7 | Player interactions | 4 | T3, T5 | not started | T5 | — |
 | T8 | Formations and editing | 4 | T1, T6 | not started | T6 | — |
 | T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
@@ -99,6 +99,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T6 · Stroke recognition
 - **Folders:** `src/engine/`
 - **Delivers:** `readStroke`, `setDepth`, and the `route-depth` suggestion (offer the nearest whole yard).
+- **Note from T3 review:** movement slows on jittery paths (a near-straight 100-point stroke with ±0.05 yd noise peaks at 4.3 yd/s). `readStroke` must remove that jitter while staying inside the tolerance; test that a jittery straight stroke runs near top speed.
 - **Acceptance:** the two-way 0.5-yard tolerance in §7 holds on every test stroke; taps return `null`; defense strokes are never named; `setDepth` keeps the path after the break the same shape; recognition tests for every `RouteName`, drawn from both sides of the ball.
 
 ### T7 · Player interactions
@@ -144,6 +145,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T15 · Player panel
 - **Folders:** `src/ui/`, `src/store.ts`
 - **Delivers:** the selected player's panel with job, why, action list and per-action options, using progressive disclosure (spec §10).
+- **Note from T3 review:** an action that begins after `MAX_TIME` has `begin = end` beyond the timeline end; clamp it when drawing timeline bars (also applies to T11 and T16).
 - **Acceptance:** every field edit is undoable; `starts-late` and other warnings show on the action they belong to.
 
 ### T16 · Ball editing
@@ -212,3 +214,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-24 · Agent table corrected to the repo owner's original assignments. T1 and T2 in progress.
 - 2026-12-24 · T1 merged (#7) after Claude review: no critical or high findings; medium M1 and lows L1, L2, L3, L5 fixed; L4 accepted; L6 moved to T10. One new low (guard-area message) goes to T3.
 - 2026-12-25 · Start rule is now dependency-driven. T3 starts; T2 is still in progress and shares no files with it.
+- 2026-12-25 · T3 merged (#11) after three Claude review rounds: one high (speed criterion tests) and five mediums fixed. Section 6 constants, play length rule and performance budget written into the spec. T5 starts.

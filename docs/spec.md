@@ -180,10 +180,10 @@ at(i)    = -∞ when omitted      // later actions start as soon as the one befo
 ```
 start = min(0, earliest begin of any action)
 end   = min(MAX_TIME, max(MIN_LENGTH, last + SETTLE))
-last  = latest of: every action end that is not open-ended, and every ball event's finish (a catch, the snap arriving)
+last  = latest of: every action end that is not open-ended, every open-ended action's begin, and every ball event's finish (a catch, the snap arriving)
 ```
 
-Open-ended actions continue until `end`. A play that would need more than `MAX_TIME` is an error (`too-long`); the engine stops it at `MAX_TIME`.
+Open-ended actions continue until `end`, so an open-ended action that begins late still gets `SETTLE` seconds on screen. `SETTLE` is clipped at `MAX_TIME`. If `last` is after `MAX_TIME`, that is an error (`too-long`, at most one per player); the engine stops at `MAX_TIME`, and an action that would begin after it keeps its authored begin with zero length. In the timeline, `begin` never exceeds `end`.
 
 ### Ball
 
@@ -349,13 +349,29 @@ interface Suggestion {
 
 ### Performance
 
-Simulating 22 players over 8 seconds takes under 16 ms in Node on CI. T20 checks the same play stays under 50 ms on a mid-range phone.
+For 22 players each running a 200-point drawn path over about 8 seconds, in Node: the first, uncached simulation takes under 50 ms of elapsed time, and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). T20 checks the same play on an emulated mid-range phone profile.
 
 ## 6. Movement rules
 
 These are the only rules the engine uses to move people. Constants are chosen in the task that implements them and listed here when it merges.
 
-**Bodies.** Each `role` has a top speed, acceleration, braking and grip. Speed along a path is limited by all four: players speed up, slow into cuts and speed up again. Nobody moves at one constant speed.
+**Bodies.** Each `role` has a top speed, acceleration, braking and grip. Speed along a path is limited by all four: players speed up, slow into cuts and speed up again. Holding top speed on a long straight is allowed; a run is never one constant speed from start to finish. These are simulation settings, not athlete measurements.
+
+| Role | Top (yd/s) | Accel (yd/s²) | Brake (yd/s²) | Grip (yd/s²) |
+|---|---:|---:|---:|---:|
+| QB | 5 | 7 | 8 | 10 |
+| RB | 8.4 | 6.8 | 9 | 14 |
+| FB, TE, LB | 7.8 | 6 | 8 | 12 |
+| WR | 8.8 | 6.8 | 9 | 15 |
+| CB, S | 8.8 | 6.5 | 9 | 15 |
+| OL, DL | 5.2 | 4.5 | 6 | 9 |
+
+- A run starts from rest, or from the previous run's speed when joined, and accelerates within these limits.
+- A **sharp cut** is a heading change of at least 45° within 2 yards of travel. At a sharp cut the speed limit is at least 1 yd/s below the incoming limit. With under about 1.5 yards of approach the actual drop can be smaller, because there is no room to speed up first; he still slows. At `speed: 1` he stops briefly at each sharp cut.
+- On smooth bends, speed is limited by grip and the radius of the circle through three adjacent authored points, so the same curve gives the same speed however densely it was drawn.
+- A run ends at rest unless the next action is a run that joins it. When a later run's `at` delays a join, only the runs up to that join are slowed; later runs keep their full limits.
+- Turn rates: body `BODY_TURN` = 8 rad/s, head `HEAD_TURN` = 11 rad/s. The head looks ahead along the path `LOOK_EARLY` = 0.3 s. `NECK` = 1.4 rad.
+- Public `facing` and `looking` are in (-π, π]. A non-finite `t` means the play start.
 
 **Running a path.** The player runs exactly the authored path, except that sharp corners are rounded with a radius of at most `CUT_RADIUS` (0.5 yards). That is the only change the engine may make to geometry, and `pathOf` shows it.
 
