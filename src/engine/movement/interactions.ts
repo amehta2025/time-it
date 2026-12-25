@@ -1,3 +1,4 @@
+import { Trace } from './trace'
 import { DT, FIELD_BACK, FIELD_DEEP, FIELD_HALF_WIDTH, type Action, type Vec } from '../schema/format'
 import type { Problem } from '../schema/parsePlay'
 import type { BallPlan } from './ball'
@@ -32,6 +33,9 @@ interface Mover {
   plan: Plan
   rivals: Mover[]
   history: Vec[]
+  buffers: Vec[]
+  output: Vec
+  horizon: number
   targets: (Mover | undefined)[]
   offset: Vec
   previousOffset: Vec
@@ -102,8 +106,10 @@ function pair(blockers: Mover[], frame: number, time: number) {
           const ny = d ? (me.here.y - other.here.y) / d : 1
           me.here = { x: other.here.x + nx * CONTACT_GAP, y: other.here.y + ny * CONTACT_GAP }
           const step = me.plan.steps[me.step]
-          if (step.knots) Object.assign(step.knots[step.knots.length - 1], me.here)
-          else step.origin = me.here
+          if (step.trace) {
+            step.trace.x[step.trace.last] = me.here.x
+            step.trace.y[step.trace.last] = me.here.y
+          } else step.origin = me.here
           me.history[frame % DELAY] = me.here
         }
         me.blocking = me.opponent = other
@@ -213,11 +219,17 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
   const h = end - t
   const { top, accel, brake, grip } = me.body
   const dx = target.x - me.here.x, dy = target.y - me.here.y
-  if (dx === 0 && dy === 0 && me.vx === 0 && me.vy === 0 && s.knots) {
+  const trace = s.trace ??= new Trace(s.origin, t, Math.min(s.end, me.horizon))
+  const i = trace.last, j = i + 1
+  if (j === trace.time.length) trace.grow()
+  trace.time[j] = end
+  trace.last = j
+  const point = me.output
+  if (dx === 0 && dy === 0 && me.vx === 0 && me.vy === 0 && i) {
     me.lastTarget = target
-    const prev = s.knots[s.knots.length - 1]
-    const point = { x: prev.x, y: prev.y, speed: 0, dir: prev.dir, t: end }
-    s.knots.push(point)
+    point.x = trace.x[j] = trace.x[i]
+    point.y = trace.y[j] = trace.y[i]
+    trace.dir[j] = trace.dir[i]
     return point
   }
   const d = Math.sqrt(dx * dx + dy * dy)
@@ -246,13 +258,10 @@ function advance(me: Mover, s: Step, target: Vec, t: number, end: number) {
     project(me, h)
   }
   const v = Math.sqrt(me.vx * me.vx + me.vy * me.vy)
-  const knots = s.knots ??= [{ x: s.origin.x, y: s.origin.y, speed: 0, dir: 0, t }]
-  const prev = knots[knots.length - 1]
-  const x = prev.x + h * me.vx, y = prev.y + h * me.vy
-  const dir = v > 0 ? Math.atan2(me.vx, me.vy) : prev.dir
-  prev.dir = dir
-  const point = { x, y, speed: v, dir, t: end }
-  knots.push(point)
+  point.x = trace.x[j] = trace.x[i] + h * me.vx
+  point.y = trace.y[j] = trace.y[i] + h * me.vy
+  trace.speed[j] = v
+  trace.dir[i] = trace.dir[j] = v > 0 ? Math.atan2(me.vx, me.vy) : trace.dir[i]
   return point
 }
 
@@ -261,9 +270,9 @@ function spot(me: Mover, t: number) {
   while (me.step < steps.length && steps[me.step].end <= t) me.step++
   const step = steps[me.step]
   const prev = steps[me.step - 1]
-  if (!step || step.begin > t) return prev?.knots?.at(-1) ?? prev?.origin ?? me.plan.player.start
+  if (!step || step.begin > t) return prev?.trace?.endPoint() ?? prev?.knots?.at(-1) ?? prev?.origin ?? me.plan.player.start
   if (step.do === 'run') return sample(step.knots!, t)
-  return step.knots ? step.knots[step.knots.length - 1] : step.origin
+  return step.trace ? step.trace.knot(step.trace.last) : step.origin
 }
 
 function steer(me: Mover, s: Step, a: Action, begin: number, finish: number,
@@ -300,7 +309,9 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
     return { plan, index, center: { x: 0, y: 0 }, body: BODIES[plan.player.role], next: undefined,
       rivals: [], action: undefined, blocking: undefined, opponent: undefined,
       targets: [], offset: { x: 0, y: 0 }, previousOffset: { x: 0, y: 0 },
-      history: [], here: plan.player.start, step: 0, vx: 0, vy: 0, outside: false }
+      // Delay plus one prior steering target and the pending next sample.
+      buffers: Array.from({ length: DELAY + 2 }, () => ({ x: 0, y: 0 })),
+      output: { x: 0, y: 0 }, horizon: 0, history: [], here: plan.player.start, step: 0, vx: 0, vy: 0, outside: false }
   })
   for (const me of all) me.rivals = all.filter(m => m.plan.player.team !== me.plan.player.team)
   const blockers = all.filter(me => me.plan.steps.some(s => s.do === 'block'))
@@ -326,6 +337,8 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
         me.action = s && s.begin <= t ? me.plan.player.actions![s.index] : undefined
       }
       me.history[frame % DELAY] = me.here
+      me.output = me.buffers[frame % (DELAY + 2)]
+      me.horizon = end
     }
     pair(blockers, frame, t)
     const past = Math.max(0, frame + 1 - DELAY) % DELAY
@@ -360,7 +373,7 @@ export function interact(plans: Plan[], start: number, duration: () => number, s
           me.lastTarget = undefined
           me.vx = me.vy = 0
           if (i + 1 < steps.length) {
-            schedule(me.plan, i + 1, point, finish)
+            schedule(me.plan, i + 1, { ...point }, finish)
             end = duration()
           }
         }

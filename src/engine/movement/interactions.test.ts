@@ -218,3 +218,20 @@ it('keeps a close line disengaged before its block and repeats the same trace af
   }
   expect(pathOf(p, 'd')).toEqual(pathOf(copy, 'd'))
 })
+
+it('retains every follow sample when a block extends the original play length', () => {
+  const p = play(player('a', 0, 0, { do: 'block', for: 5 }), rush('d', 6),
+    player('b', 10, 6, { do: 'follow', target: 'd', offset: { x: 10, y: 0 } }))
+  const { end } = eventsOf(p)
+  const [{ points }] = pathOf(p, 'b')
+  expect(end).toBeGreaterThan(6)
+  expect(points.at(-1)!.t).toBe(end)
+  for (const i of [1, 120, 360, points.length - 1]) {
+    const point = points[i]
+    const { b } = stateAt(p, point.t)
+    expect(point.x).toBe(10)
+    expect(point.y).toBe(b.y)
+    expect(Number.isFinite(b.speed + b.facing + b.looking)).toBe(true)
+  }
+  expect(points[360].y).toBeLessThan(points[120].y)
+})

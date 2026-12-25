@@ -1,3 +1,4 @@
+import type { Trace } from './trace'
 import { interact, type Contact } from './interactions'
 import { planBall, type BallPlan, type BallRow, type BallState, type Suggestion } from './ball'
 import { angleTo, distance, normalize, turn } from './geometry'
@@ -26,6 +27,7 @@ export interface PathPiece { action: number; do: Action['do']; points: (Vec & { 
 export interface Step extends Interval {
   origin: Vec
   knots?: Knot[]
+  trace?: Trace
   backpedal?: boolean
   open?: boolean
   cut?: number
@@ -142,21 +144,10 @@ function stepAt(steps: Step[], t: number) {
   return steps[lo]
 }
 
-// Reactive traces usually have one knot per tick. Partial first or last
-// ticks and off-grid queries still use the general sampler.
-function trace(step: Step, t: number) {
-  const knots = step.knots!
-  if (step.do !== 'run') {
-    const point = knots[Math.round((t - step.begin) / DT)]
-    if (point?.t === t) return point
-  }
-  return sample(knots, t)
-}
-
 // Ball flight needs positions before the final duration and gaze are known.
 function position(plan: Plan, t: number): Vec {
   const step = stepAt(plan.steps, t)
-  return step?.knots ? trace(step, t) : step?.origin ?? plan.player.start
+  return step?.trace?.sample(t) ?? (step?.knots ? sample(step.knots, t) : step?.origin ?? plan.player.start)
 }
 
 // Frame times advance monotonically. Body and gaze can walk the knots
@@ -186,60 +177,83 @@ function approach(current: number, target: number, max: number) {
   return current + delta
 }
 
-function orient(plan: Plan, { start, end, ball, plans }: Simulation, holders: (Vec | null)[]) {
-  const n = Math.ceil((end - start) / DT) + 1
-  const facing = new Float64Array(n)
-  const looking = new Float64Array(n)
-  plan.facing = facing
-  plan.looking = looking
-  const { player, steps } = plan
-  const current = segmentCursor(), ahead = segmentCursor()
+// Resolve the ball and holder once per tick. Each player keeps independent
+// cursors for the current run and the look-ahead point.
+function orient({ start, end, ball, plans }: Simulation) {
   const tick = DT, bodyTurn = BODY_TURN * tick, headTurn = HEAD_TURN * tick, neck = NECK
-  let stepIndex = -1
-  facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
+  const n = Math.ceil((end - start) / tick) + 1
+  const roster = Array.from(plans.values(), plan => {
+    for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, end)
+    const { player } = plan
+    plan.facing = new Float64Array(n)
+    plan.looking = new Float64Array(n)
+    plan.facing[0] = plan.looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
+    return { plan, current: segmentCursor(), ahead: segmentCursor(), stepIndex: -1 }
+  })
   for (let i = 1; i < n; i++) {
     const t = start + i * tick
-    while (stepIndex + 1 < steps.length && steps[stepIndex + 1].begin <= t) stepIndex++
-    const step = steps[stepIndex]
-    let body = facing[i - 1]
-    const active = step && t < step.end
-    const moving = active ? step.knots : undefined
-    const index = moving && moving[i]?.t !== t ? current(step, t) : i
-    const knot = moving?.[index]
-    const travelling = knot && (step.do === 'run' || knot.speed > 0 || moving?.[index + 1]?.speed > 0)
-    if (travelling) body = approach(body, heading(step, index), bodyTurn)
-
-    let focus = ball?.gaze(player.id, t, i)
-    if (!focus && active && step.do !== 'run' && step.do !== 'wait') {
-      const action = player.actions![step.index]
-      if (action.do === 'guard') {
-        // Guard gaze is shared even during a handoff, when the holder
-        // and the visually blended ball can be in different places.
-        if (holders[i] === undefined) {
-          const id = ball?.at(t).holder
-          holders[i] = id ? position(plans.get(id)!, t) : null
-        }
-        focus = holders[i] ?? undefined
-      } else if (action.do === 'follow' || action.do === 'block') {
-        const id = action.target ?? plan.contacts?.[i]?.id
-        if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
-        else if (id) focus = position(plans.get(id)!, t)
+    const gaze = ball?.gaze(t)
+    let holder: Vec | null | undefined
+    for (let j = 0; j < roster.length; j++) {
+      const cursor = roster[j]
+      const { player, steps, facing, looking, contacts } = cursor.plan
+      while (cursor.stepIndex + 1 < steps.length && steps[cursor.stepIndex + 1].begin <= t) cursor.stepIndex++
+      const step = steps[cursor.stepIndex]
+      const active = step && t < step.end
+      const trace = step?.trace
+      const knots = step?.knots
+      let body = facing[i - 1]
+      let travelling = false
+      let index = 0
+      if (trace) {
+        index = trace.time[i] === t ? i : trace.index(t)
+        travelling = active && (trace.speed[index] > 0 || trace.speed[index + 1] > 0)
+        if (travelling) body = approach(body, trace.dir[index], bodyTurn)
+      } else if (active && knots) {
+        index = cursor.current(step, t)
+        travelling = true
+        body = approach(body, heading(step, index), bodyTurn)
       }
+      let focus = gaze?.all
+      if (!focus && gaze) {
+        if (gaze.receiver === player.id) focus = gaze.air
+        else if (gaze.passer === player.id) focus = gaze.target
+      }
+      if (!focus && active && trace) {
+        const action = player.actions![step.index]
+        if (action.do === 'guard') {
+          if (holder === undefined) {
+            const id = ball?.at(t).holder
+            holder = id ? position(plans.get(id)!, t) : null
+          }
+          focus = holder ?? undefined
+        } else if (action.do === 'follow' || action.do === 'block') {
+          const id = action.target ?? contacts?.[i]?.id
+          if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
+          else if (id) focus = position(plans.get(id)!, t)
+        }
+      }
+      let target: number | undefined
+      if (focus) {
+        if (trace && (trace.time[index] === t || index === trace.last)) {
+          const dx = focus.x - trace.x[index], dy = focus.y - trace.y[index]
+          if (dx || dy) target = Math.atan2(dx, dy)
+        } else {
+          const here = trace?.sample(t) ?? (knots ? sample(knots, t, active ? index : undefined)
+            : step?.origin ?? player.start)
+          if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
+        }
+      }
+      if (target === undefined && travelling) {
+        const later = t + LOOK_EARLY
+        const future = stepAt(steps, later)
+        const next = (future?.knots || future?.trace) && future.begin <= step.end && future.end > future.begin ? future : step
+        target = next.trace ? next.trace.dir[Math.min(next.trace.last - 1, next.trace.index(later))]
+          : heading(next, cursor.ahead(next, later))
+      }
+      facing[i] = body
+      looking[i] = approach(body, approach(looking[i - 1], target ?? body, headTurn), neck)
     }
-    let target: number | undefined
-    if (focus) {
-      const here = knot && knot.t === t ? knot
-        : step?.knots ? sample(step.knots, t, moving ? index : undefined) : step?.origin ?? player.start
-      if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
-    }
-    if (target === undefined && travelling) {
-      const future = stepAt(steps, t + LOOK_EARLY)
-      const next = future?.knots && future.begin <= step.end && future.end > future.begin ? future : step
-      target = heading(next, ahead(next, t + LOOK_EARLY))
-    }
-    facing[i] = body
-    const gaze = approach(looking[i - 1], target ?? body, headTurn)
-    looking[i] = approach(body, gaze, neck)
   }
 }
 
@@ -247,12 +261,7 @@ function simulate(play: Play): Simulation {
   const cached = cache.get(play)
   if (cached) return cached
   const sim = solve(play)
-  const holders: (Vec | null)[] = []
-  for (const plan of sim.plans.values()) {
-    // Preserve an out-of-range start for diagnostics, with no playable duration.
-    for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, sim.end)
-    orient(plan, sim, holders)
-  }
+  orient(sim)
   cache.set(play, sim)
   return sim
 }
@@ -284,7 +293,8 @@ function solve(play: Play, prior?: BallPlan): Simulation {
   function flight(problems: Problem[]) {
     if (!play.ball?.events.length) return
     return planBall(play, (id, t) => position(sim.plans.get(id)!, t),
-      id => sim.plans.get(id)!.steps.flatMap(step => step.knots?.map(p => p.t) ?? []), problems)
+      id => sim.plans.get(id)!.steps.flatMap(step => step.trace
+        ? Array.from(step.trace.time.subarray(0, step.trace.last + 1)) : step.knots?.map(p => p.t) ?? []), problems)
   }
   const reactive = plans.some(p => p.steps.some(s => s.do !== 'run' && s.do !== 'wait'))
   if (reactive) {
@@ -339,7 +349,19 @@ export function pathOf(play: Play, playerId: string): PathPiece[] {
   const sim = simulate(play)
   const pieces: PathPiece[] = []
   for (const step of sim.plans.get(playerId)?.steps ?? []) {
-    if (!step.knots || step.begin > sim.end) continue
+    if (step.begin > sim.end) continue
+    if (step.trace) {
+      const { x, y, time, last } = step.trace
+      const points = []
+      for (let i = 0; i <= last && time[i] <= sim.end; i++) points.push({ x: x[i], y: y[i], t: time[i] })
+      if (step.end > sim.end) {
+        const p = step.trace.sample(sim.end)
+        points.push({ x: p.x, y: p.y, t: sim.end })
+      }
+      pieces.push({ action: step.index, do: step.do, points })
+      continue
+    }
+    if (!step.knots) continue
     const points = step.knots.filter(p => p.t <= sim.end).map(({ x, y, t }) => ({ x, y, t }))
     if (step.end > sim.end) {
       const { x, y } = sample(step.knots, sim.end)
@@ -359,12 +381,15 @@ export function stateAt(play: Play, time: number): Record<string, PlayerState> {
   for (const [id, { player, steps, facing, looking, contacts }] of plans) {
     const step = stepAt(steps, t)
     const knots = step?.knots
-    const point = knots ? (knots[i]?.t === t ? knots[i] : trace(step, t)) : undefined
+    const trace = step?.trace
+    const row = trace?.time[i] === t ? i : -1
+    const point = knots ? sample(knots, t) : row < 0 ? trace?.sample(t) : undefined
     const { x, y } = point ?? step?.origin ?? player.start
     const j = Math.min(i + 1, facing.length - 1)
     const contact = contacts?.[Math.floor(frame + 1e-9)]
     state[id] = {
-      x, y, speed: point?.speed ?? 0,
+      x: row >= 0 ? trace!.x[row] : x, y: row >= 0 ? trace!.y[row] : y,
+      speed: row >= 0 ? trace!.speed[row] : point?.speed ?? 0,
       facing: normalize(facing[i] + (facing[j] - facing[i]) * (frame - i)),
       looking: normalize(looking[i] + (looking[j] - looking[i]) * (frame - i)),
       action: step && t < step.end ? step.index : null,

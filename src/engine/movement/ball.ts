@@ -44,7 +44,9 @@ export interface BallPlan {
   last: number
   moments: Map<string, number>
   at: (t: number) => BallState
-  gaze: (id: string, t: number, frame: number) => Vec | undefined
+  gaze: (t: number) => {
+    all?: Vec; receiver?: string; air?: Vec; passer?: string; target?: Vec
+  }
   suggestions: () => Suggestion[]
 }
 
@@ -239,22 +241,19 @@ export function planBall(play: Play, position: Position, boundaries: Boundaries,
 
   const order = new Map(play.players.map((player, i) => [player.id, i]))
   handoffs.sort((a, b) => order.get(a.from.id)! - order.get(b.from.id)! || a.index - b.index)
-  // After the first throw all players track the same ball each frame.
-  // Compute that position once, including any moving holder or handoff.
-  const shared: Vec[] = []
   return {
     rows, last, moments,
     at: t => state(transfers[lastRelease(transfers, t)], t, position),
-    gaze(id, t, frame) {
-      if (firstThrow && t >= firstThrow.at) {
-        return shared[frame] ??= state(transfers[lastRelease(transfers, t)], t, position)
-      }
+    gaze(t) {
       const current = transfers[lastRelease(transfers, t)]
-      if (current && current.row.to === id && t < current.row.arrives) {
-        return state(current, t, position)
-      }
-      if (firstThrow?.from === id && t >= firstThrow.at - THROW_LOOK) {
-        return position(firstThrow.to, t)
+      if (firstThrow && t >= firstThrow.at) return { all: state(current, t, position) }
+      const airborne = current && t < current.row.arrives
+      const upcoming = firstThrow && t >= firstThrow.at - THROW_LOOK ? firstThrow : undefined
+      return {
+        receiver: airborne ? current.row.to : undefined,
+        air: airborne ? state(current, t, position) : undefined,
+        passer: upcoming?.from ?? undefined,
+        target: upcoming?.from ? position(upcoming.to, t) : undefined,
       }
     },
     suggestions: () => handoffs.flatMap(item => suggestHandoff(play, position, boundaries, item) ?? []),
