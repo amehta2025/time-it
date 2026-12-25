@@ -6,3 +6,6 @@ export type {
   Player, Team, Role, BallEvent, Ball, Play,
 } from './schema/format'
 export { parsePlay, type Problem } from './schema/parsePlay'
+export { BODIES, CUT_RADIUS, NECK, REACTION } from './movement/track'
+export { stateAt, pathOf, eventsOf, momentOf, checkPlay } from './movement/simulation'
+export type { PlayerState, Timeline, PathPiece } from './movement/simulation'

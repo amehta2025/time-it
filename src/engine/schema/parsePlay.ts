@@ -100,7 +100,9 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
   else if (issue.code === 'too_small' && field === 'at') message = where[0] === 'ball'
     ? 'A throw or handoff must be after the snap.'
     : 'Start at or after 10 seconds before the snap.'
-  else if (where.includes('stroke')) message = 'Each stroke sample needs two coordinates and a nonnegative time.'
+  else if ((issue.code === 'too_small' || issue.code === 'too_big') && where.at(-2) === 'area') {
+    message = 'Give the guard area two x and two y coordinates.'
+  } else if (where.includes('stroke')) message = 'Each stroke sample needs two coordinates and a nonnegative time.'
   else if (field === 'x' || field === 'y' || where.includes('area')) message = where.includes('offset')
     ? 'Use numbers for both offset coordinates.' : 'Keep both coordinates on the field.'
   else if (field === 'do') message = 'Choose run, wait, follow, block or guard.'

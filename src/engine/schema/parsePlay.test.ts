@@ -111,6 +111,8 @@ it.each([
   ['invalid-field', player({ start: { ...point, x: Infinity } }), 'Use finite numbers for both coordinates.'],
   ['invalid-field', actions({ ...run, path: [{ x: 0, y: 71 }] }), 'Keep both coordinates on the field.'],
   ['invalid-field', actions({ ...guard, area: { ...guard.area, x: [-27, 0] } }), 'Keep both coordinates on the field.'],
+  ['invalid-field', actions({ ...guard, area: { x: [0], y: [0, 1] } }), 'Give the guard area two x and two y coordinates.'],
+  ['invalid-field', actions({ ...guard, area: { x: [0, 1], y: [0, 1, 2] } }), 'Give the guard area two x and two y coordinates.'],
   ['invalid-area', actions({ ...guard, area: { ...guard.area, x: [0, 0] } }), 'Give the guard area positive width and depth.'],
   ['invalid-area', actions({ ...guard, area: { ...guard.area, y: [1, 0] } }), 'Give the guard area positive width and depth.'],
   ['invalid-field', actions({ ...run, path: [] }), 'A run needs 1 to 200 path points.'],
