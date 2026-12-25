@@ -1,4 +1,5 @@
-import { distance, normalize, turn } from './geometry'
+import { planBall, type BallPlan, type BallRow, type BallState, type Suggestion } from './ball'
+import { angleTo, distance, normalize, turn } from './geometry'
 import { DT, MAX_TIME, MIN_LENGTH, SETTLE, type Action, type Play, type Player, type Run, type Vec } from '../schema/format'
 import type { Problem } from '../schema/parsePlay'
 import { BODIES, buildTrack, NECK, sample, type Knot, type Track } from './track'
@@ -17,7 +18,7 @@ export interface Timeline {
   start: number
   end: number
   actions: Record<string, Interval[]>
-  ball: { type: 'snap' | 'handoff' | 'throw'; from: string | null; to: string; at: number; arrives: number; valid: boolean }[]
+  ball: BallRow[]
 }
 export interface PathPiece { action: number; do: Action['do']; points: (Vec & { t: number })[] }
 
@@ -37,6 +38,7 @@ interface Plan {
 interface Simulation {
   start: number
   end: number
+  ball?: BallPlan
   plans: Map<string, Plan>
   problems: Problem[]
 }
@@ -94,7 +96,9 @@ function schedule(player: Player, index: number, sim: Simulation): Plan {
       overTime = true
       sim.problems.push({
         code: 'too-long', level: 'error', player: id, where: [...where, 'actions', i],
-        message: label + ' is still running at 20 s, the longest a play can last.',
+        message: step.open
+          ? label + ' starts after 20 s, the longest a play can last.'
+          : label + ' is still running at 20 s, the longest a play can last.',
       })
     }
     steps.push(step)
@@ -136,9 +140,15 @@ function stepAt(steps: Step[], t: number) {
   return steps[lo]
 }
 
+// Ball flight needs positions before the final duration and gaze are known.
+function position(plan: Plan, t: number): Vec {
+  const step = stepAt(plan.steps, t)
+  return step?.knots ? sample(step.knots, t) : step?.origin ?? plan.player.start
+}
+
 // Frame times advance monotonically. Body and gaze can walk the knots
 // independently instead of searching the entire path twice per frame.
-function headingCursor() {
+function segmentCursor() {
   let last: Step | undefined
   let index = 0
   return (step: Step, t: number) => {
@@ -148,37 +158,50 @@ function headingCursor() {
     }
     const knots = step.knots!
     while (index + 2 < knots.length && knots[index + 1].t <= t) index++
-    return knots[index].dir + (step.backpedal ? Math.PI : 0)
+    return index
   }
+}
+
+function heading(step: Step, index: number) {
+  return step.knots![index].dir + (step.backpedal ? Math.PI : 0)
 }
 
 function approach(current: number, target: number, max: number) {
   return current + Math.max(-max, Math.min(max, turn(current, target)))
 }
 
-function orient(plan: Plan, start: number, end: number) {
-  // Head priorities 1-4 arrive with T5 (ball and throw target) and T7
-  // (block or follow target and the ball holder while guarding).
+function orient(plan: Plan, { start, end, ball }: Simulation) {
   const n = Math.ceil((end - start) / DT) + 1
   const facing = new Float64Array(n)
   const looking = new Float64Array(n)
   plan.facing = facing
   plan.looking = looking
   const { player, steps } = plan
-  const heading = headingCursor(), ahead = headingCursor()
+  const current = segmentCursor(), ahead = segmentCursor()
   facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
   for (let i = 1; i < n; i++) {
     const t = start + i * DT
     const step = stepAt(steps, t)
-    let body = facing[i - 1], target = body
-    if (step?.knots && t < step.end) {
-      body = approach(body, heading(step, t), BODY_TURN * DT)
+    let body = facing[i - 1]
+    const moving = step?.knots && t < step.end
+    const index = moving ? current(step, t) : undefined
+    if (index !== undefined) body = approach(body, heading(step, index), BODY_TURN * DT)
+
+    // T7 adds block/follow targets and the holder while guarding, below
+    // ball and throw-target priority and above the default heading.
+    const focus = ball?.gaze(player.id, t, i)
+    let target: number | undefined
+    if (focus) {
+      const here = step?.knots ? sample(step.knots, t, index) : step?.origin ?? player.start
+      if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
+    }
+    if (target === undefined && moving) {
       const future = stepAt(steps, t + LOOK_EARLY)
       const next = future?.knots && future.begin <= step.end && future.end > future.begin ? future : step
-      target = ahead(next, t + LOOK_EARLY)
+      target = heading(next, ahead(next, t + LOOK_EARLY))
     }
     facing[i] = body
-    const gaze = approach(looking[i - 1], target, HEAD_TURN * DT)
+    const gaze = approach(looking[i - 1], target ?? body, HEAD_TURN * DT)
     looking[i] = approach(body, gaze, NECK)
   }
 }
@@ -196,14 +219,33 @@ function simulate(play: Play): Simulation {
     }
     sim.plans.set(player.id, schedule(player, i, sim))
   })
+  if (play.ball?.events.length) {
+    sim.ball = planBall(
+      play,
+      (id, t) => position(sim.plans.get(id)!, t),
+      id => sim.plans.get(id)!.steps.flatMap(step => step.knots?.map(p => p.t) ?? []),
+      sim.problems,
+    )
+    sim.end = Math.max(sim.end, sim.ball.last + SETTLE)
+  }
   sim.end = Math.min(MAX_TIME, sim.end)
   for (const plan of sim.plans.values()) {
     // Preserve an out-of-range start for diagnostics, with no playable duration.
     for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, sim.end)
-    orient(plan, sim.start, sim.end)
+    orient(plan, sim)
   }
   cache.set(play, sim)
   return sim
+}
+
+export function ballAt(play: Play, time: number): BallState {
+  const { start, end, ball } = simulate(play)
+  const t = Number.isFinite(time) ? Math.max(start, Math.min(end, time)) : start
+  return ball?.at(t) ?? { x: 0, y: 0, height: 0, holder: null }
+}
+
+export function suggested(play: Play): Suggestion[] {
+  return simulate(play).ball?.suggestions() ?? []
 }
 
 export function checkPlay(play: Play): Problem[] {
@@ -211,17 +253,18 @@ export function checkPlay(play: Play): Problem[] {
 }
 
 export function eventsOf(play: Play): Timeline {
-  const { start, end, plans } = simulate(play)
+  const { start, end, plans, ball } = simulate(play)
   const actions: Timeline['actions'] = Object.create(null)
   for (const [id, { steps }] of plans) {
     actions[id] = steps.map(({ index, do: kind, begin, end }) => ({ index, do: kind, begin, end }))
   }
-  return { start, end, actions, ball: [] }
+  return { start, end, actions, ball: ball?.rows.map(row => ({ ...row })) ?? [] }
 }
 
 export function momentOf(play: Play, playerId: string): number {
-  const plan = simulate(play).plans.get(playerId)
-  return plan?.cut ?? plan?.steps[0]?.begin ?? 0
+  const sim = simulate(play)
+  const plan = sim.plans.get(playerId)
+  return sim.ball?.moments.get(playerId) ?? plan?.cut ?? plan?.steps[0]?.begin ?? 0
 }
 
 export function pathOf(play: Play, playerId: string): PathPiece[] {

@@ -337,7 +337,10 @@ it('preserves an invalid open start without giving it negative duration', () => 
   expect(eventsOf(p).end).toBe(MAX_TIME)
   expect(steps(p)).toEqual([{ index: 0, do: 'block', begin: 30, end: 30 }])
   expect(at(p, 30).action).toBeNull()
-  expect(checkPlay(p)).toMatchObject([{ code: 'too-long', player: 'x', where: ['players', 0, 'actions', 0] }])
+  expect(checkPlay(p)).toEqual([{
+    code: 'too-long', level: 'error', player: 'x', where: ['players', 0, 'actions', 0],
+    message: 'X starts after 20 s, the longest a play can last.',
+  }])
 })
 
 it('uses the actual open start after sequencing and settles only up to the limit', () => {

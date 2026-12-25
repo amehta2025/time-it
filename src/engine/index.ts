@@ -7,5 +7,6 @@ export type {
 } from './schema/format'
 export { parsePlay, type Problem } from './schema/parsePlay'
 export { BODIES, CUT_RADIUS, NECK, REACTION } from './movement/track'
-export { stateAt, pathOf, eventsOf, momentOf, checkPlay } from './movement/simulation'
+export { ballAt, suggested, stateAt, pathOf, eventsOf, momentOf, checkPlay } from './movement/simulation'
 export type { PlayerState, Timeline, PathPiece } from './movement/simulation'
+export { HAND_HEIGHT, HANDOFF_BLEND, HANDOFF_REACH, type BallState, type Suggestion } from './movement/ball'

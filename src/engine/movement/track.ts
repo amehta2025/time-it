@@ -212,11 +212,11 @@ function segment(knots: Knot[], t: number): number {
   return lo
 }
 
-export function sample(knots: Knot[], t: number): Knot {
+export function sample(knots: Knot[], t: number, index?: number): Knot {
   const last = knots[knots.length - 1]
   if (t <= knots[0].t) return knots[0]
   if (t >= last.t) return last
-  const lo = segment(knots, t)
+  const lo = index ?? segment(knots, t)
   const a = knots[lo], b = knots[lo + 1]
   const u = (t - a.t) / (b.t - a.t)
   const speed = a.speed + u * (b.speed - a.speed)
