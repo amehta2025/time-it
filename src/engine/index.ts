@@ -11,3 +11,4 @@ export { ballAt, suggested, stateAt, pathOf, eventsOf, momentOf, checkPlay } fro
 export type { PlayerState, Timeline, PathPiece } from './movement/simulation'
 export { HAND_HEIGHT, HANDOFF_BLEND, HANDOFF_REACH, type BallState, type Suggestion } from './movement/ball'
 export { CONTACT_GAP, REACH, CONTACT_SPEED, RELEASE_REACH, PUSH_TIME } from './movement/interactions'
+export { readStroke, setDepth, STROKE_TOLERANCE, ATTACH_REACH, TAP_LENGTH } from './stroke'

@@ -5,6 +5,7 @@ import { angleTo, distance, normalize, turn } from './geometry'
 import { DT, MAX_TIME, MIN_LENGTH, SETTLE, type Action, type Play, type Player, type Run, type Vec } from '../schema/format'
 import type { Problem } from '../schema/parsePlay'
 import { BODIES, buildTrack, NECK, sample, type Knot, type Track } from './track'
+import { withRouteDepths } from '../stroke'
 
 export interface PlayerState extends Vec {
   facing: number
@@ -324,7 +325,7 @@ export function ballAt(play: Play, time: number): BallState {
 }
 
 export function suggested(play: Play): Suggestion[] {
-  return simulate(play).ball?.suggestions() ?? []
+  return withRouteDepths(play, simulate(play).ball?.suggestions() ?? [])
 }
 
 export function checkPlay(play: Play): Problem[] {
