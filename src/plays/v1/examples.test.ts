@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ballAt, checkPlay, CONTACT_GAP, eventsOf, HANDOFF_REACH, parsePlay, stateAt, suggested, type Play } from '../../engine'
+import { ballAt, checkPlay, CONTACT_GAP, DT, eventsOf, HANDOFF_REACH, parsePlay, stateAt, suggested, type Play } from '../../engine'
 import { gunDoubles, nickel } from '../formations'
 import { counter } from './counter'
 import { dagger } from './dagger'
@@ -166,4 +166,45 @@ it('Counter brings both safeties toward the runner by 2.5 seconds and closes fro
   }
   expect(finish.SS.x).toBeGreaterThan(finish.RB.x)
   expect(finish.FS.x).toBeLessThan(finish.RB.x)
+})
+
+it('Counter sends every defensive lineman toward the line without backing off', () => {
+  const play = read(counter)
+  const line = play.players.filter(p => p.role === 'DL')
+  let previous = stateAt(play, 0)
+  for (let frame = 1; frame * DT <= 1; frame++) {
+    const current = stateAt(play, frame * DT)
+    for (const { id } of line) expect(current[id].y, id).toBeLessThanOrEqual(previous[id].y)
+    previous = current
+  }
+  for (const { id, start } of line) expect(previous[id].y, id).toBeLessThan(start.y)
+  const blocked = stateAt(play, 2.5)
+  expect(blocked.C.engaged).toBe('LE')
+  expect(blocked.RG.engaged).toBe('LDT')
+  expect(blocked.RT.engaged).toBe('RDT')
+})
+
+it('Counter keeps every free defender moving through the first three seconds', () => {
+  const play = read(counter)
+  const defense = play.players.filter(p => p.team === 'defense')
+  const idle: Record<string, number> = {}
+  for (let frame = 0; frame * DT < 3; frame++) {
+    const states = stateAt(play, frame * DT)
+    for (const { id } of defense) {
+      const { engaged, speed } = states[id]
+      idle[id] = engaged === null && speed < 0.5 ? (idle[id] ?? 0) + 1 : 0
+      expect(idle[id] * DT, id).toBeLessThanOrEqual(0.5)
+    }
+  }
+})
+
+it('Counter gets Y to the crossing linebacker before the runner passes him', () => {
+  const play = read(counter)
+  const before = stateAt(play, 2.6)
+  expect(before.WLB.x).toBeGreaterThan(0)
+  expect(before.RB.y).toBeLessThan(before.WLB.y)
+  expect(before.Y.engaged).toBe('WLB')
+  const after = stateAt(play, 3)
+  expect(after.RB.y).toBeGreaterThan(after.WLB.y)
+  expect(after.Y.engaged).toBe('WLB')
 })
