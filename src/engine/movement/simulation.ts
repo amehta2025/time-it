@@ -52,6 +52,7 @@ interface Simulation {
 
 const cache = new WeakMap<Play, Simulation>()
 const BODY_TURN = 8
+const BACKPEDAL_SPEED = 5.5
 const HEAD_TURN = 11
 const LOOK_EARLY = 0.3
 
@@ -210,7 +211,6 @@ function orient({ start, end, ball, plans }: Simulation) {
       if (trace) {
         index = trace.time[i] === t ? i : trace.index(t)
         travelling = active && (trace.speed[index] > 0 || trace.speed[index + 1] > 0)
-        if (travelling) body = approach(body, trace.dir[index], bodyTurn)
       } else if (active && knots) {
         index = cursor.current(step, t)
         travelling = true
@@ -228,7 +228,8 @@ function orient({ start, end, ball, plans }: Simulation) {
             const id = ball?.at(t).holder
             holder = id ? position(plans.get(id)!, t) : null
           }
-          focus = holder ?? undefined
+          // During the snap there is no holder yet. Track the ball until it arrives.
+          focus = holder ?? gaze?.air
         } else if (action.do === 'follow' || action.do === 'block') {
           const id = action.target ?? contacts?.[i]?.id
           if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
@@ -245,6 +246,15 @@ function orient({ start, end, ball, plans }: Simulation) {
             : step?.origin ?? player.start)
           if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
         }
+      }
+      if (trace && travelling) {
+        const travel = trace.dir[index]
+        // Within 78 degrees of directly away from the focus, shuffle or
+        // backpedal until running speed. Use the gaze target before neck limits.
+        const coverage = step.do === 'guard' || step.do === 'follow'
+        const desired = coverage && target !== undefined && trace.speed[index] < BACKPEDAL_SPEED &&
+          Math.cos(travel - target) < -0.2 ? target : travel
+        body = approach(body, desired, bodyTurn)
       }
       if (target === undefined && travelling) {
         const later = t + LOOK_EARLY
