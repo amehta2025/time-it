@@ -46,11 +46,29 @@ export function addPlayer(play: Play, player: NewPlayer): { play: Play; id: stri
 }
 
 /**
- * Moves where player `id` lines up, keeping the way he faces. His paths stay where they were drawn: a run starts
- * from wherever he is, and the user's lines are never moved for him.
+ * `player` lined up at `to`, keeping the way he faces. His run paths move with him by the same amount, so the
+ * routes he was drawn keep their shape and their place relative to him, and a named route's depth moves with its
+ * break. His raw strokes stay as drawn, the record of the drawing. Guard areas stay put, since they are places on
+ * the field, and follow offsets are already relative to the target. Nothing is clamped.
+ */
+function placed(player: Player, to: Vec): Player {
+  const dx = to.x - player.start.x, dy = to.y - player.start.y
+  if (dx === 0 && dy === 0) return player
+  const actions = player.actions?.map(a => {
+    if (a.do !== 'run') return a
+    const run = { ...a, path: a.path.map(q => ({ x: q.x + dx, y: q.y + dy })) }
+    // A route's depth is the height of its break, which moved with the path.
+    return a.route?.depth === undefined ? run : { ...run, route: { ...a.route, depth: a.route.depth + dy } }
+  }) ?? null
+  return { ...player, start: { ...player.start, x: to.x, y: to.y }, actions }
+}
+
+/**
+ * Moves where player `id` lines up, and his routes with him (see `placed`). If a moved route would leave the field,
+ * the move is refused: `EditError` names him.
  */
 export function movePlayer(play: Play, id: string, to: Vec): Play {
-  return withPlayer(play, id, p => ({ ...p, start: { ...p.start, x: to.x, y: to.y } }))
+  return withPlayer(play, id, p => placed(p, to))
 }
 
 /** Changes the label drawn for player `id`. Labels may repeat; the id does not change. */
@@ -140,7 +158,9 @@ export interface Formation {
 
 /**
  * Lines one team up in `formation`. Each spot is filled, in order, by a player on that team with the same label,
- * or else the same role, who has not been placed yet; his start moves there and nothing else about him changes.
+ * or else the same role, who has not been placed yet; among those, one already standing on the spot comes first. He moves there with his routes, exactly as `movePlayer` moves
+ * him; his label, role and everything else stay. If any moved route would leave the field, the whole formation is
+ * refused, with `EditError` naming every player affected: nothing is clamped or applied in part.
  * Spots nobody fills get a new player whose job is not decided yet. Players the formation has no spot for stay
  * where they are. Says who moved, who was added and who was left in place.
  */
@@ -148,7 +168,16 @@ export function applyFormation(play: Play, formation: Formation): { play: Play; 
   const team = play.players.filter(p => p.team === formation.team)
   const filled = new Map<number, Player>()
   const taken = new Set<string>()
-  for (const match of [(p: Player, s: Spot) => p.label === s.label, (p: Player, s: Spot) => p.role === s.role]) {
+  // Label before role. Within each, a player already standing on the spot keeps it, so applying the same formation
+  // again changes nothing, even with repeated labels such as two "CB"s.
+  const on = (p: Player, s: Spot) => p.start.x === s.x && p.start.y === s.y
+  const matches = [
+    (p: Player, s: Spot) => p.label === s.label && on(p, s),
+    (p: Player, s: Spot) => p.label === s.label,
+    (p: Player, s: Spot) => p.role === s.role && on(p, s),
+    (p: Player, s: Spot) => p.role === s.role,
+  ]
+  for (const match of matches) {
     formation.spots.forEach((spot, i) => {
       if (filled.has(i)) return
       const player = team.find(p => !taken.has(p.id) && match(p, spot))
@@ -164,7 +193,7 @@ export function applyFormation(play: Play, formation: Formation): { play: Play; 
     ...play,
     players: play.players.map(p => {
       const to = starts.get(p.id)
-      return to && (to.x !== p.start.x || to.y !== p.start.y) ? { ...p, start: { ...p.start, ...to } } : p
+      return to ? placed(p, to) : p
     }),
   }
   const added: string[] = []

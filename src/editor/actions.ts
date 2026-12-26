@@ -1,8 +1,8 @@
 import {
-  parsePlay, readStroke,
+  ATTACH_REACH, eventsOf, parsePlay, readStroke, stateAt,
   type Action, type BallEvent, type Play, type Player, type Problem, type Route, type Run, type Stroke, type Vec,
 } from '../engine'
-import { settle } from './check'
+import { same, settle } from './check'
 import { withPlayer } from './players'
 
 /** Player `id`'s actions as a list to edit. `null`, not decided yet, edits as an empty list. */
@@ -91,14 +91,25 @@ export function setBallEvents(play: Play, events: BallEvent[] | null): Play {
   return settle(play, { ...play, ball: { events } })
 }
 
-/** Where player `id` is when his action at `index` begins, as far as the drawing says: where his last earlier run ends. */
-function origin(player: Player, index: number): Vec {
-  const list = listOf(player)
-  for (let i = index - 1; i >= 0; i--) {
-    const earlier = list[i]
-    if (earlier.do === 'run') return earlier.path[earlier.path.length - 1]
-  }
-  return player.start
+/**
+ * Where player `id` is when the run at `index` of `draft` begins, from the engine, so that an earlier follow, block,
+ * guard or wait is accounted for. `null` if the engine cannot say, for example because `draft` is not a valid play.
+ */
+function origin(draft: Play, id: string, index: number): Vec | null {
+  if (!parsePlay(draft).ok) return null
+  const begin = eventsOf(draft).actions[id]?.[index]?.begin
+  if (begin === undefined || !Number.isFinite(begin)) return null
+  const here = stateAt(draft, begin)[id]
+  return here ? { x: here.x, y: here.y } : null
+}
+
+/**
+ * A point just out of `ATTACH_REACH` of the stroke's first point, on the same side of the ball, so `readStroke`
+ * keeps the drawn start when where he will be is not known.
+ */
+function apart(stroke: Stroke): Vec {
+  const [x, y] = stroke.points[0]
+  return { x: x + (x >= 0 ? 1 : -1) * (ATTACH_REACH + 1), y }
 }
 
 /** What `drawRun` gives back: the edited play and the route it looks like, or the problems that stop the edit. */
@@ -109,7 +120,10 @@ export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false;
  * and stroke of his run there, keeping its start time, speed and backpedal but not its route name, which described
  * the old shape. Otherwise the run is added after his last action.
  *
+ * - The stroke starts from him if it begins near where he will be when the run begins, as the engine plays it, after
+ *   any earlier follow, block, guard or wait. If that cannot be worked out, the drawn start is kept.
  * - A tap returns `null`: there is nothing to draw.
+ * - Drawing exactly the run that is already there returns `play` itself.
  * - `route` is only a guess. It is returned for the UI to offer and is never stored here.
  * - The path is what `readStroke` gave, never clamped or trimmed. If the play would not pass `parsePlay` (a line
  *   off the field, more than 200 points, a run after an open-ended action), nothing changes: the edit is refused
@@ -121,13 +135,20 @@ export function drawRun(play: Play, id: string, stroke: Stroke, index?: number):
   const list = listOf(player)
   const at = index ?? list.length
   const existing = index === undefined ? undefined : runAt(player, index)
-  const read = readStroke(stroke, { at: origin(player, at), team: player.team })
-  if (!read) return null
-
   const { route: _route, ...kept } = existing ?? { do: 'run' as const }
-  const run: Run = { ...kept, path: read.path, stroke }
-  const actions = index === undefined ? [...list, run] : list.map((a, i) => (i === index ? run : a))
-  const next: Play = { ...play, players: play.players.map(p => (p === player ? { ...p, actions } : p)) }
+  const withRun = (path: Vec[]): Play => {
+    const run: Run = { ...kept, path, stroke }
+    const actions = index === undefined ? [...list, run] : list.map((a, i) => (i === index ? run : a))
+    return { ...play, players: play.players.map(p => (p === player ? { ...p, actions } : p)) }
+  }
+
+  // When the run begins does not depend on its path, so a stand-in path finds where he is then.
+  const from = origin(withRun([player.start]), id, at)
+  const read = readStroke(stroke, { at: from ?? apart(stroke), team: player.team })
+  if (!read) return null
+  const next = withRun(read.path)
+  // Drawing the same run again changes nothing, and must not add a step to undo.
+  if (same(play, next)) return { ok: true, play, route: read.route }
   const parsed = parsePlay(next)
   if (!parsed.ok) return { ok: false, problems: parsed.problems }
   return { ok: true, play: next, route: read.route }

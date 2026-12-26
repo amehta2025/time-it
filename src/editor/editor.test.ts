@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parsePlay, type Play, type Stroke } from '../engine'
+import { ATTACH_REACH, eventsOf, parsePlay, setDepth, stateAt, type Action, type Play, type Stroke } from '../engine'
 import {
-  addAction, addPlayer, applyFormation, changeAction, drawRun, EditError, moveAction, movePlayer, relabelPlayer,
+  addAction, addPlayer, applyFormation, changeAction, commit, drawRun, historyOf, EditError, moveAction, movePlayer, relabelPlayer,
   removeAction, removePlayer, renamePlay, setActions, setBallEvents, setJob, setPath, setRole, setWhy,
 } from '.'
 
@@ -77,7 +77,7 @@ describe('every operation leaves its input alone and gives a valid play', () => 
 
   it('keeps everything it did not change as the same objects', () => {
     const play = frozen(sample())
-    const next = movePlayer(play, 'X', { x: -18, y: -1 })
+    const next = relabelPlayer(play, 'X', 'W')
     expect(next.players[0]).toBe(play.players[0])
     expect(next.players[1]).not.toBe(play.players[1])
     expect(next.players[1].actions).toBe(play.players[1].actions)
@@ -177,11 +177,55 @@ describe('players and actions', () => {
     expect(addPlayer(play, { team: 'offense', label: '*', role: 'WR', start: { x: 12, y: -1 } }).id).toBe('P')
   })
 
-  it('moves a player but never the lines drawn for him', () => {
-    const play = edited(p => movePlayer(p, 'H', { x: -10, y: -1 }))
+  it('moves a player with his routes, but not his raw stroke', () => {
+    // Dragging H two yards wider and one deeper: his route comes with him, and the drawing stays the record.
+    const play = edited(p => movePlayer(p, 'H', { x: -14, y: -2 }))
     const h = play.players.find(p => p.id === 'H')!
-    expect(h.start).toEqual({ x: -10, y: -1 })
-    expect(h.actions).toEqual(sample().players[2].actions)
+    expect(h.start).toEqual({ x: -14, y: -2 })
+    expect(h.actions).toEqual([{ do: 'run', path: [{ x: -14, y: 11 }], stroke }])
+    expect(h.actions![0].do === 'run' && h.actions![0].stroke).toBe(stroke)
+    // Every run moves, and the rest of each run is kept.
+    const qb = edited(p => movePlayer(p, 'QB', { x: 1, y: -6 })).players[0]
+    expect(qb.actions).toEqual([{ do: 'run', path: [{ x: 1, y: -9 }], backpedal: true }])
+  })
+
+  it('moves a named route’s depth with its break, so setDepth still finds it', () => {
+    const out = [{ x: -20, y: 10 }, { x: -14, y: 10 }]
+    const play = frozen(changeAction(sample(), 'X', 0, { do: 'run', path: out, route: { name: 'out', depth: 10 } }))
+    const moved = movePlayer(play, 'X', { x: -20, y: 0.5 })
+    expect(moved.players[1].actions).toEqual([
+      { do: 'run', path: [{ x: -20, y: 11.5 }, { x: -14, y: 11.5 }], route: { name: 'out', depth: 11.5 } },
+    ])
+    // The break moved to 11.5 yards, so setting the depth to 12 moves that corner, not another point.
+    const run = setDepth(moved, 'X', 0, 12).players[1].actions![0]
+    expect(run.do === 'run' && run.path).toEqual([{ x: -20, y: 12 }, { x: -14, y: 12 }])
+  })
+
+  it('leaves guard areas and follow offsets where they are when moving a player', () => {
+    const play = edited(p => movePlayer(p, 'S', { x: -8, y: 13 }))
+    expect(play.players[5].actions).toEqual(sample().players[5].actions)
+  })
+
+  it('refuses a move that would push his route off the field, naming him, and never clamps', () => {
+    // X's route breaks out to x = -25. Two yards wider puts it at -27, past the edge at -26.67, though he still
+    // lines up on the field.
+    const out = [{ x: -20, y: 10 }, { x: -25, y: 10 }]
+    const play = frozen(changeAction(sample(), 'X', 0, { do: 'run', path: out, route: { name: 'out', depth: 10 } }))
+    const before = structuredClone(play)
+    let error: unknown
+    try {
+      movePlayer(play, 'X', { x: -22, y: -1 })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(EditError)
+    expect((error as EditError).problems.every(p => p.player === 'X')).toBe(true)
+    expect((error as EditError).problems.map(p => p.message)).toContain('X: Keep both coordinates on the field.')
+    expect(play).toEqual(before)
+    // One yard wider still fits, and the whole route moves with him.
+    expect(movePlayer(play, 'X', { x: -21, y: -1 }).players[1].actions).toEqual([
+      { do: 'run', path: [{ x: -21, y: 10 }, { x: -26, y: 10 }], route: { name: 'out', depth: 10 } },
+    ])
   })
 
   it('reorders actions, and removing the last one leaves him staying put on purpose', () => {
@@ -237,6 +281,57 @@ describe('drawRun', () => {
     expect(result).toMatchObject({ ok: false, problems: [{ player: 'CB', message: 'CB: Set a duration before adding another action.' }] })
   })
 
+  describe('starts from where the engine has him when the run begins', () => {
+    // H stands still at (10, 0). Each case is X's earlier timed action, then a run drawn from his original spot.
+    const before: [string, Action[]][] = [
+      ['a timed follow', [{ do: 'follow', target: 'H', for: 2 }]],
+      ['a timed follow, then a wait', [{ do: 'follow', target: 'H', for: 2 }, { do: 'wait', for: 1 }]],
+      ['a timed guard', [{ do: 'guard', area: { x: [8, 12], y: [4, 8] }, for: 2 }]],
+      ['a timed block', [{ do: 'block', target: 'D', for: 2 }]],
+    ]
+    const base = (actions: Action[]): Play => frozen({
+      version: 1, id: 'origin', name: 'Origin',
+      players: [
+        { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0 }, actions },
+        { id: 'H', team: 'offense', label: 'H', role: 'WR', start: { x: 10, y: 0 }, actions: [] },
+        { id: 'D', team: 'defense', label: 'D', role: 'LB', start: { x: 6, y: 3 }, actions: [] },
+      ],
+    })
+
+    it.each(before)('after %s', (_, actions) => {
+      const play = base(actions)
+      // Where he is when the new run begins: after his earlier actions end.
+      const ends = eventsOf(play).actions.X.at(-1)!.end
+      const there = stateAt(play, ends).X
+      expect(Math.hypot(there.x, there.y)).toBeGreaterThan(ATTACH_REACH)
+
+      // Drawn from his original spot, which he has left: the drawn start is kept, so he runs to it first.
+      const away = drawRun(play, 'X', { points: [[0, 0, 0], [0, 10, 1]] })
+      const kept = away?.ok ? away.play.players[0].actions!.at(-1)! : null
+      expect(kept?.do === 'run' && kept.path[0]).toEqual({ x: 0, y: 0 })
+
+      // Drawn from where he really is: the stroke starts from him, so his spot is left out of the path.
+      const near = drawRun(play, 'X', { points: [[there.x, there.y, 0], [there.x, there.y + 10, 1]] })
+      const joined = near?.ok ? near.play.players[0].actions!.at(-1)! : null
+      expect(joined?.do === 'run' && joined.path).toEqual([{ x: there.x, y: there.y + 10 }])
+    })
+  })
+
+  it('returns the same play for a run drawn again exactly, so nothing is added to undo', () => {
+    // The review case: runs ending at (0, 4) and (5, 4), a one-second wait, then a run drawn and drawn again.
+    let play: Play = { ...sample(), players: [{ id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0 }, actions: [
+      { do: 'run', path: [{ x: 0, y: 4 }] }, { do: 'run', path: [{ x: 5, y: 4 }] }, { do: 'wait', for: 1 },
+    ] }], ball: undefined }
+    const drawn: Stroke = { points: [[5, 4, 0], [5, 14, 1]] }
+    const first = drawRun(play, 'X', drawn)
+    expect(first?.ok).toBe(true)
+    play = frozen(first?.ok ? first.play : play)
+    const again = drawRun(play, 'X', structuredClone(drawn), 3)
+    expect(again?.ok && again.play).toBe(play)
+    const history = historyOf(play)
+    expect(commit(history, again?.ok ? again.play : play, 'Draw X')).toBe(history)
+  })
+
   it('returns null for a tap', () => {
     expect(drawRun(frozen(sample()), 'LB', { points: [[0, 5, 0], [0.2, 5, 0.1]] })).toBeNull()
   })
@@ -261,8 +356,69 @@ describe('applyFormation', () => {
     expect(at('H')).toEqual({ x: 18, y: -1.2 })
     expect(at('LT')).toEqual(sample().players[3].start)
     expect(play.players.find(p => p.id === 'RB')).toMatchObject({ role: 'RB', actions: null })
-    // Labels, roles and actions of moved players are kept.
-    expect(play.players.find(p => p.id === 'H')).toMatchObject({ label: 'H', role: 'WR', actions: sample().players[2].actions })
+    // Labels and roles are kept, and each moved player's routes come with him by his own move.
+    const h = play.players.find(p => p.id === 'H')!
+    expect(h).toMatchObject({ label: 'H', role: 'WR' })
+    const run = h.actions![0]
+    expect(run.do === 'run' && run.stroke).toBe(stroke)
+    expect(run.do === 'run' && run.path[0].x).toBeCloseTo(18, 9)
+    expect(run.do === 'run' && run.path[0].y).toBeCloseTo(11.8, 9)
+    const x = play.players.find(p => p.id === 'X')!.actions![0]
+    expect(x.do === 'run' && x.path[0].x).toBeCloseTo(-19, 9)
+    expect(x.do === 'run' && x.path[0].y).toBeCloseTo(14.8, 9)
+    const qb = play.players.find(p => p.id === 'QB')!.actions![0]
+    expect(qb).toEqual({ do: 'run', path: [{ x: 0, y: -9 }], backpedal: true })
+  })
+
+  it('refuses the whole formation if any moved route would leave the field, naming every player affected', () => {
+    // X breaks out to x = -25 and H to x = -20. Lining X up 2 yards wider and H 8 yards wider takes both past -26.67.
+    let play = changeAction(sample(), 'X', 0, { do: 'run', path: [{ x: -20, y: 10 }, { x: -25, y: 10 }] })
+    play = frozen(changeAction(play, 'H', 0, { do: 'run', path: [{ x: -12, y: 10 }, { x: -20, y: 10 }], stroke }))
+    const before = structuredClone(play)
+    const wide = [
+      { label: 'X', role: 'WR', x: -22, y: -1 },
+      { label: 'H', role: 'WR', x: -20, y: -2 },
+      { label: 'QB', role: 'QB', x: 0, y: -6 },
+    ] as const
+    let error: unknown
+    try {
+      applyFormation(play, { team: 'offense', spots: wide })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(EditError)
+    const problems = (error as EditError).problems
+    expect(new Set(problems.map(p => p.player))).toEqual(new Set(['X', 'H']))
+    expect(problems.map(p => p.message)).toEqual(expect.arrayContaining([
+      'X: Keep both coordinates on the field.', 'H: Keep both coordinates on the field.',
+    ]))
+    // Nothing was applied, not even the quarterback's move, which on its own would fit.
+    expect(play).toEqual(before)
+    expect(applyFormation(play, { team: 'offense', spots: [wide[2]] }).moved).toEqual(['QB'])
+  })
+
+  it('changes nothing when the same formation is applied again, even with repeated labels', () => {
+    // The review case: two cornerbacks labelled S and B, then a nickel-style secondary with two "CB" spots.
+    const secondary = {
+      team: 'defense' as const,
+      spots: [
+        { label: 'NB', role: 'CB', x: -10.6, y: 5.8 },
+        { label: 'CB', role: 'CB', x: -22.2, y: 8 },
+        { label: 'CB', role: 'CB', x: 21, y: 8 },
+      ] as const,
+    }
+    const play: Play = { version: 1, id: 'again', name: 'Again', players: [
+      { id: 'S', team: 'defense', label: 'S', role: 'CB', start: { x: -5, y: 6 }, actions: [] },
+      { id: 'B', team: 'defense', label: 'B', role: 'CB', start: { x: -15, y: 6 }, actions: [] },
+    ] }
+    const once = frozen(applyFormation(play, secondary).play)
+    const twice = applyFormation(once, secondary)
+    expect(twice.play).toBe(once)
+    expect(twice.moved).toEqual([])
+    expect(twice.added).toEqual([])
+    // And for the offense in the sample.
+    const offense = frozen(applyFormation(sample(), { team: 'offense', spots }).play)
+    expect(applyFormation(offense, { team: 'offense', spots })).toMatchObject({ play: offense, moved: [], added: [] })
   })
 
   it('touches only the formation team', () => {
