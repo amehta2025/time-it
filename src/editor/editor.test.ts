@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest'
+import { parsePlay, type Play, type Stroke } from '../engine'
+import {
+  addAction, addPlayer, applyFormation, changeAction, drawRun, EditError, moveAction, movePlayer, relabelPlayer,
+  removeAction, removePlayer, renamePlay, setActions, setBallEvents, setJob, setPath, setRole, setWhy,
+} from '.'
+
+/** Freezes every object in `value`, so any change to it throws. */
+function frozen<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const inner of Object.values(value)) frozen(inner)
+    Object.freeze(value)
+  }
+  return value
+}
+
+const stroke: Stroke = { points: [[-12, -1, 0], [-12, 6, 0.3], [-12, 12, 0.6]] }
+
+/** A small play with every kind of dependency: a throw, a follow, a block and a guard. */
+function sample(): Play {
+  return {
+    version: 1, id: 'sample', name: 'Sample',
+    players: [
+      { id: 'QB', team: 'offense', label: 'QB', role: 'QB', start: { x: 0, y: -5 }, actions: [{ do: 'run', path: [{ x: 0, y: -8 }], backpedal: true }] },
+      { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: -20, y: -1 }, actions: [{ do: 'run', path: [{ x: -20, y: 15 }], route: { name: 'go' } }], job: 'Run deep.', why: 'You pull the corner away.' },
+      { id: 'H', team: 'offense', label: 'H', role: 'WR', start: { x: -12, y: -1 }, actions: [{ do: 'run', path: [{ x: -12, y: 12 }], stroke }] },
+      { id: 'LT', team: 'offense', label: 'LT', role: 'OL', start: { x: -4, y: -1.5 }, actions: [{ do: 'block', target: 'LB' }] },
+      { id: 'CB', team: 'defense', label: 'CB', role: 'CB', start: { x: -20, y: 7 }, actions: [{ do: 'follow', target: 'X' }] },
+      { id: 'S', team: 'defense', label: 'S', role: 'S', start: { x: -10, y: 12 }, actions: [{ do: 'follow', target: 'H', for: 2 }, { do: 'guard', area: { x: [-15, -5], y: [8, 16] }, for: 3 }] },
+      { id: 'LB', team: 'defense', label: 'LB', role: 'LB', start: { x: 0, y: 5 }, actions: null },
+    ],
+    ball: { events: [{ type: 'snap', to: 'QB' }, { type: 'throw', to: 'H', at: 2 }] },
+  }
+}
+
+/** Runs `edit` on a deep-frozen sample and checks the input is unchanged and the output passes parsePlay. */
+function edited<T>(edit: (play: Play) => T, out: (result: T) => Play = r => r as Play): T {
+  const play = frozen(sample())
+  const result = edit(play)
+  expect(play).toEqual(sample())
+  const next = out(result)
+  expect(next).not.toBe(play)
+  expect(parsePlay(next).ok).toBe(true)
+  return result
+}
+
+const firstOf = <T,>(r: { play: Play } & T) => r.play
+
+describe('every operation leaves its input alone and gives a valid play', () => {
+  const cases: [string, (play: Play) => Play][] = [
+    ['renamePlay', p => renamePlay(p, 'Sample 2')],
+    ['addPlayer', p => addPlayer(p, { team: 'offense', label: 'Z', role: 'WR', start: { x: 18, y: -1 } }).play],
+    ['movePlayer', p => movePlayer(p, 'X', { x: -18, y: -1 })],
+    ['removePlayer', p => removePlayer(p, 'LB').play],
+    ['relabelPlayer', p => relabelPlayer(p, 'H', 'F')],
+    ['setRole', p => setRole(p, 'H', 'TE')],
+    ['setJob', p => setJob(p, 'H', 'Sprint up the seam.')],
+    ['setWhy', p => setWhy(p, 'X', undefined)],
+    ['addAction', p => addAction(p, 'LB', { do: 'wait', for: 1 })],
+    ['changeAction', p => changeAction(p, 'X', 0, { do: 'run', path: [{ x: -20, y: 10 }, { x: -14, y: 10 }] })],
+    ['moveAction', p => moveAction(p, 'S', 1, 0)],
+    ['removeAction', p => removeAction(p, 'S', 0)],
+    ['setActions', p => setActions(p, 'LB', [])],
+    ['setPath', p => setPath(p, 'H', 0, [{ x: -12, y: 10 }])],
+    ['setBallEvents', p => setBallEvents(p, [{ type: 'snap', to: 'QB' }, { type: 'throw', to: 'X', at: 2.5 }])],
+    ['setBallEvents(null)', p => setBallEvents(p, null)],
+    ['applyFormation', p => applyFormation(p, { team: 'offense', spots: [{ label: 'X', role: 'WR', x: -19, y: -1 }] }).play],
+  ]
+  it.each(cases)('%s', (_, edit) => {
+    edited(edit)
+  })
+
+  it('drawRun', () => {
+    const drawn = edited(p => drawRun(p, 'LB', { points: [[0, 5, 0], [0, 9, 0.4]] }), r => (r?.ok ? r.play : sample()))
+    expect(drawn?.ok).toBe(true)
+  })
+
+  it('keeps everything it did not change as the same objects', () => {
+    const play = frozen(sample())
+    const next = movePlayer(play, 'X', { x: -18, y: -1 })
+    expect(next.players[0]).toBe(play.players[0])
+    expect(next.players[1]).not.toBe(play.players[1])
+    expect(next.players[1].actions).toBe(play.players[1].actions)
+    expect(next.ball).toBe(play.ball)
+  })
+
+  it('returns the same object when nothing changes', () => {
+    const play = frozen(sample())
+    expect(renamePlay(play, 'Sample')).toBe(play)
+    expect(movePlayer(play, 'X', { x: -20, y: -1 })).toBe(play)
+    expect(relabelPlayer(play, 'X', 'X')).toBe(play)
+    expect(setJob(play, 'X', 'Run deep.')).toBe(play)
+    expect(setJob(play, 'H', undefined)).toBe(play)
+    expect(setBallEvents(play, sample().ball!.events)).toBe(play)
+    expect(applyFormation(play, { team: 'offense', spots: [{ label: 'X', role: 'WR', x: -20, y: -1 }] }).play).toBe(play)
+  })
+})
+
+describe('edits that would break the play throw, naming the player', () => {
+  const refused: [string, (play: Play) => unknown, string][] = [
+    ['a defensive role on offense', p => setRole(p, 'X', 'CB'), 'X: CB is not a role on offense.'],
+    ['a start off the field', p => movePlayer(p, 'X', { x: -40, y: 0 }), 'X: Keep both coordinates on the field.'],
+    ['an action after an open-ended one', p => addAction(p, 'CB', { do: 'wait', for: 1 }), 'CB: Set a duration before adding another action.'],
+    ['a follow loop', p => changeAction(changeAction(p, 'X', 0, { do: 'follow', target: 'H', for: 1 }), 'H', 0, { do: 'follow', target: 'X' }), 'H: Following X creates a loop.'],
+    ['blocking a teammate', p => changeAction(p, 'LT', 0, { do: 'block', target: 'QB' }), 'LT: Choose an opponent to block.'],
+    ['a throw before the snap', p => setBallEvents(p, [{ type: 'throw', to: 'X', at: 1 }]), 'Start with a snap before a throw or handoff.'],
+    ['a label too long', p => relabelPlayer(p, 'X', 'WIDE'), 'Player 2: Use 1 to 3 characters for the label.'],
+    ['an empty play name', p => renamePlay(p, ''), 'Use 1 to 60 characters for the play name.'],
+  ]
+  it.each(refused)('%s', (_, edit, message) => {
+    const play = frozen(sample())
+    let error: unknown
+    try {
+      edit(play)
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(EditError)
+    expect((error as EditError).problems.map(p => p.message)).toContain(message)
+    expect(play).toEqual(sample())
+  })
+
+  it('removing the only player', () => {
+    const one: Play = frozen({ ...sample(), players: [sample().players[0]], ball: undefined })
+    expect(() => removePlayer(one, 'QB')).toThrow(EditError)
+  })
+
+  it('a player or step that is not there is a RangeError, not a user problem', () => {
+    const play = frozen(sample())
+    expect(() => movePlayer(play, 'nobody', { x: 0, y: 0 })).toThrow(RangeError)
+    expect(() => removeAction(play, 'X', 3)).toThrow(RangeError)
+    expect(() => moveAction(play, 'S', 0, 2)).toThrow(RangeError)
+    expect(() => setPath(play, 'LT', 0, [{ x: 0, y: 0 }])).toThrow(RangeError)
+    expect(() => addAction(play, 'X', { do: 'wait', for: 1 }, 5)).toThrow(RangeError)
+  })
+})
+
+describe('removing a player', () => {
+  it('removes what depended on him in the same step and says so', () => {
+    const { play, removed } = edited(p => removePlayer(p, 'H'), firstOf)
+    expect(removed.map(r => r.message)).toEqual([
+      'Removing H also removed S following H.',
+      'Removing H also removed the throw to H.',
+    ])
+    expect(play.players.map(p => p.id)).not.toContain('H')
+    expect(play.players.find(p => p.id === 'S')!.actions).toEqual([{ do: 'guard', area: { x: [-15, -5], y: [8, 16] }, for: 3 }])
+    expect(play.ball!.events).toEqual([{ type: 'snap', to: 'QB' }])
+  })
+
+  it('removes every ball event from the first one to him, since possession after it depended on him', () => {
+    const { play, removed } = edited(p => removePlayer(p, 'QB'), firstOf)
+    expect(removed.map(r => r.message)).toEqual([
+      'Removing QB also removed the snap to QB.',
+      'Removing QB also removed the throw to H.',
+    ])
+    expect(play.ball!.events).toEqual([])
+  })
+
+  it('removes a block aimed at him and reports where it was', () => {
+    const { removed } = edited(p => removePlayer(p, 'LB'), firstOf)
+    expect(removed).toEqual([{
+      kind: 'action', player: 'LT', index: 0, action: { do: 'block', target: 'LB' },
+      message: 'Removing LB also removed LT blocking LB.',
+    }])
+  })
+
+  it('reports nothing when nobody depended on him', () => {
+    expect(edited(p => removePlayer(p, 'LT'), firstOf).removed).toEqual([])
+  })
+})
+
+describe('players and actions', () => {
+  it('gives a new player an unused id made from his label, with his job not decided', () => {
+    const { play, id } = edited(p => addPlayer(p, { team: 'offense', label: 'X', role: 'WR', start: { x: 10, y: -1 } }), firstOf)
+    expect(id).toBe('X-2')
+    expect(play.players.at(-1)).toEqual({ id: 'X-2', team: 'offense', label: 'X', role: 'WR', start: { x: 10, y: -1 }, actions: null })
+    expect(addPlayer(play, { team: 'offense', label: '*', role: 'WR', start: { x: 12, y: -1 } }).id).toBe('P')
+  })
+
+  it('moves a player but never the lines drawn for him', () => {
+    const play = edited(p => movePlayer(p, 'H', { x: -10, y: -1 }))
+    const h = play.players.find(p => p.id === 'H')!
+    expect(h.start).toEqual({ x: -10, y: -1 })
+    expect(h.actions).toEqual(sample().players[2].actions)
+  })
+
+  it('reorders actions, and removing the last one leaves him staying put on purpose', () => {
+    const play = edited(p => moveAction(p, 'S', 0, 1))
+    expect(play.players[5].actions!.map(a => a.do)).toEqual(['guard', 'follow'])
+    const cleared = removeAction(frozen(sample()), 'X', 0)
+    expect(cleared.players[1].actions).toEqual([])
+  })
+
+  it('edits a run path without touching its stroke', () => {
+    const play = edited(p => setPath(p, 'H', 0, [{ x: -12, y: 4 }, { x: -6, y: 9 }]))
+    const run = play.players[2].actions![0]
+    expect(run).toEqual({ do: 'run', path: [{ x: -12, y: 4 }, { x: -6, y: 9 }], stroke })
+    // The very same stroke object, not a copy.
+    expect(run.do === 'run' && run.stroke).toBe(stroke)
+  })
+})
+
+describe('drawRun', () => {
+  it('adds the run with its stroke, and only suggests the route name', () => {
+    const go: Stroke = { points: Array.from({ length: 40 }, (_, i) => [-20, -1 + i * 0.4, i / 100] as [number, number, number]) }
+    const play = frozen(setActions(sample(), 'X', null))
+    const result = drawRun(play, 'X', go)
+    expect(result).toMatchObject({ ok: true, route: { name: 'go' } })
+    const run = result?.ok && result.play.players[1].actions![0]
+    expect(run).toMatchObject({ do: 'run', stroke: go })
+    expect(run && 'route' in run).toBe(false)
+    // A defender's stroke is never named.
+    expect(drawRun(frozen(sample()), 'LB', { points: [[0, 5, 0], [0, 15, 0.5]] })).toMatchObject({ ok: true, route: null })
+  })
+
+  it('redraws a run in place, keeping its timing and dropping the old route name', () => {
+    const play = frozen(changeAction(sample(), 'X', 0, { do: 'run', at: 0.5, speed: 7, path: [{ x: -20, y: 15 }], route: { name: 'go' } }))
+    const result = drawRun(play, 'X', { points: [[-20, -1, 0], [-20, 8, 0.4], [-14, 8, 0.8]] }, 0)
+    expect(result?.ok).toBe(true)
+    const run = result?.ok ? result.play.players[1].actions![0] : null
+    expect(run).toMatchObject({ do: 'run', at: 0.5, speed: 7 })
+    expect(run && 'route' in run).toBe(false)
+  })
+
+  it('refuses a stroke off the field, returning the problem, and never clamps it', () => {
+    const play = frozen(sample())
+    const result = drawRun(play, 'X', { points: [[-20, -1, 0], [-20, 5, 0.3], [-35, 5, 0.8]] }, 0)
+    expect(result?.ok).toBe(false)
+    if (result && !result.ok) {
+      expect(result.problems.some(p => p.player === 'X' && p.message.startsWith('X: '))).toBe(true)
+    }
+    expect(play).toEqual(sample())
+  })
+
+  it('refuses a run after an open-ended action', () => {
+    const result = drawRun(frozen(sample()), 'CB', { points: [[-20, 7, 0], [-20, 12, 0.4]] })
+    expect(result).toMatchObject({ ok: false, problems: [{ player: 'CB', message: 'CB: Set a duration before adding another action.' }] })
+  })
+
+  it('returns null for a tap', () => {
+    expect(drawRun(frozen(sample()), 'LB', { points: [[0, 5, 0], [0.2, 5, 0.1]] })).toBeNull()
+  })
+})
+
+describe('applyFormation', () => {
+  const spots = [
+    { label: 'X', role: 'WR', x: -19, y: -1.2 },
+    { label: 'Z', role: 'WR', x: 18, y: -1.2 },
+    { label: 'QB', role: 'QB', x: 0, y: -6 },
+    { label: 'RB', role: 'RB', x: 3.6, y: -6.4 },
+  ] as const
+
+  it('places players by label, then by role, adds the rest and leaves unplaced players where they are', () => {
+    const { play, moved, added, unplaced } = edited(p => applyFormation(p, { team: 'offense', spots }), firstOf)
+    // X by label, then H fills Z by role, QB by label; nobody is left for RB.
+    expect(moved).toEqual(['QB', 'X', 'H'])
+    expect(added).toEqual(['RB'])
+    expect(unplaced).toEqual(['LT'])
+    const at = (id: string) => play.players.find(p => p.id === id)!.start
+    expect(at('X')).toEqual({ x: -19, y: -1.2 })
+    expect(at('H')).toEqual({ x: 18, y: -1.2 })
+    expect(at('LT')).toEqual(sample().players[3].start)
+    expect(play.players.find(p => p.id === 'RB')).toMatchObject({ role: 'RB', actions: null })
+    // Labels, roles and actions of moved players are kept.
+    expect(play.players.find(p => p.id === 'H')).toMatchObject({ label: 'H', role: 'WR', actions: sample().players[2].actions })
+  })
+
+  it('touches only the formation team', () => {
+    const { play } = edited(p => applyFormation(p, { team: 'defense', spots: [{ label: 'CB', role: 'CB', x: -19, y: 8 }] }), firstOf)
+    expect(play.players.filter(p => p.team === 'offense')).toEqual(sample().players.filter(p => p.team === 'offense'))
+  })
+})
