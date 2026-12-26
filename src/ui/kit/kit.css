@@ -141,6 +141,11 @@
   transform: none;
 }
 
+/* A label left out because it would overlap the one before. Its tick is still drawn. */
+.kit-mark.kit-quiet {
+  color: transparent;
+}
+
 .kit-mark::after {
   content: '';
   position: absolute;

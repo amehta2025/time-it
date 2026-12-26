@@ -18,6 +18,10 @@ const HALF_WIDTH = 26.6
 const PAGE_TOP = 25.5
 /** Routes stop short of the yard numbers at the sides. */
 const PAGE_SIDE = 24.5
+/** A route shorter than this, in yards, is drawn without an arrowhead. */
+const SHORT = 2
+
+const length = (line: Point[]) => line.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0)
 
 /** The play's main throw: the first one that happens. */
 function mainThrow(play: Play) {
@@ -66,9 +70,9 @@ function cutAt(line: Point[], stop: Vec): Point[] {
 
 /**
  * The route as the coach drew it: from where he is when his first forward run begins, through every authored point
- * of his forward runs. A receiver other than the target stops shortly before the catch, when the play is decided;
- * a straight route keeps going to the top of the page to show he is still running. Clipped to the page, and started
- * at the edge of his circle.
+ * of his forward runs, never lengthened or turned. A receiver other than the target stops where he is half a second
+ * before the catch, when the play is decided, unless his route is straight. Clipped to the page, and started at the
+ * edge of his circle.
  */
 function routeOnPage(play: Play, player: Player, runs: number[]): Point[] {
   const timeline = eventsOf(play)
@@ -82,13 +86,13 @@ function routeOnPage(play: Play, player: Player, runs: number[]): Point[] {
   }
   const straight = line.every(([x]) => Math.abs(x - start.x) < 1)
   const thrown = mainThrow(play)
-  if (straight) line = [line[0], [start.x, Math.max(PAGE_TOP + 1, line[line.length - 1][1])]]
-  else if (thrown && thrown.to !== player.id) line = cutAt(line, stateAt(play, thrown.arrives - 0.5)[player.id])
+  if (!straight && thrown && thrown.to !== player.id) line = cutAt(line, stateAt(play, thrown.arrives - 0.5)[player.id])
   line = onPage(line)
   // Start at the edge of his circle.
   const [first, second] = line
   const far = Math.hypot(second[0] - first[0], second[1] - first[1]) || 1
-  const gap = Math.max(0, 1.4 - Math.hypot(first[0] - start.x, first[1] - start.y)) / far
+  // Never more than half the first leg, so a short line keeps its direction.
+  const gap = Math.min(0.5, Math.max(0, 1.4 - Math.hypot(first[0] - start.x, first[1] - start.y)) / far)
   line[0] = [first[0] + (second[0] - first[0]) * gap, first[1] + (second[1] - first[1]) * gap]
   return line
 }
@@ -147,8 +151,20 @@ export function drawPage(play: Play): Drawing {
     const runs = forwardRuns(player)
     if (runs.length) {
       const path = routeOnPage(play, player, runs)
+      const width = player.id === target ? 0.46 : 0.32
+      const last = runs[runs.length - 1]
+      if (player.actions!.slice(last + 1).some((a) => a.do === 'block')) {
+        // He runs to a block, like a pulling lineman: his line ends in a bar, the way coaches draw a block.
+        const [a, b] = [path[path.length - 2], path[path.length - 1]]
+        const far = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+        const [ux, uy] = [(b[0] - a[0]) / far, (b[1] - a[1]) / far]
+        pen.line(path, { width: 0.24, shake: 0.03 })
+        pen.line([[b[0] - uy * 0.75, b[1] + ux * 0.75], [b[0] + uy * 0.75, b[1] - ux * 0.75]], { width: 0.24, shake: 0.03 })
+      } else if (length(path) < SHORT) {
+        // A step of a yard or two is a short stroke: an arrowhead would hide it.
+        pen.line(path, { width: 0.24, shake: 0.03 })
+      } else pen.arrow(path, { width })
       // The main throw matters most, so the coach went over it twice.
-      pen.arrow(path, { width: player.id === target ? 0.46 : 0.32 })
       if (player.id === target) pen.line(path.map(([x, y]): Point => [x + 0.16, y - 0.1]), { width: 0.26 })
       return
     }

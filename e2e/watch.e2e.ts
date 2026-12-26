@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   canvas, collectErrors, dragTimeline, EARLY, expectPage, expectPlayer, framesRun, IDS, JOBS, jobLine, open, pick, press, scene, settled, slider,
-  stopAt, tapPlayer, time,
+  stopAt, tapPlayer, time, WHYS,
 } from './support.ts'
 
 /** Freezes Playwright's clock a moment from now, so frames run only when a test steps it forward. */
@@ -45,6 +45,53 @@ test.describe('Watch', () => {
       // Wait for the page to lie flat again, so the next tap lands where the drawing is.
       await settled(page)
     }
+  })
+
+  test('why his job matters replaces the job once it matters', async ({ page }, info) => {
+    await open(page)
+    // H's moment is the snap, so his job holds for the first second, then why.
+    await tapPlayer(page, 'H', info)
+    await expectPlayer(page, 'H')
+    await stopAt(page, EARLY, info)
+    await expect(jobLine(page)).toHaveText(JOBS.H)
+    await stopAt(page, 1, info)
+    await expect(jobLine(page)).toHaveCount(1)
+    await expect(jobLine(page)).toHaveText(WHYS.H)
+    // X's moment is the catch, at 3.7 s: his job until then, why after.
+    await press(pick(page, 'X'), info)
+    await expectPlayer(page, 'X')
+    await stopAt(page, 3.2, info)
+    await expect(jobLine(page)).toHaveText(JOBS.X)
+    await stopAt(page, 3.9, info)
+    await expect(jobLine(page)).toHaveCount(1)
+    await expect(jobLine(page)).toHaveText(WHYS.X)
+  })
+
+  test('timeline labels never overlap, even with a handoff right after the snap', async ({ page }) => {
+    await open(page)
+    // A quarterback who hands off 0.2 s after the snap: "Handoff" would sit on top of "Start".
+    const early = {
+      version: 1, id: 'early-handoff', name: 'Early handoff',
+      players: [
+        { id: 'QB', team: 'offense', label: 'QB', role: 'QB', start: { x: 0, y: -1.5 }, actions: [] },
+        { id: 'RB', team: 'offense', label: 'RB', role: 'RB', start: { x: 0, y: -2.5 }, actions: [{ do: 'run', path: [{ x: 4, y: 8 }] }] },
+      ],
+      ball: { events: [{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 0.2 }] },
+    }
+    await page.evaluate((play) => (window as unknown as { timeIt: { load: (p: unknown) => void } }).timeIt.load(play), early)
+    await settled(page)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(slider(page)).toBeVisible()
+    const marks = page.locator('.kit-mark')
+    // Start, Handoff and the strong tick are all there.
+    await expect(marks).toHaveCount(3)
+    const shown = await marks.evaluateAll((spans) => spans
+      .filter((s) => s.textContent && getComputedStyle(s).color !== 'rgba(0, 0, 0, 0)')
+      .map((s) => { const r = s.getBoundingClientRect(); return { text: s.textContent, left: r.left, right: r.right } })
+      .sort((a, b) => a.left - b.left))
+    for (let i = 1; i < shown.length; i++) expect(shown[i].left, `${shown[i].text} after ${shown[i - 1].text}`).toBeGreaterThan(shown[i - 1].right)
+    expect(shown.map((s) => s.text)).toContain('Start')
   })
 
   test('the player buttons switch between all 11 players', async ({ page }, info) => {

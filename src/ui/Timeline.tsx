@@ -14,7 +14,11 @@ function ballMarks(play: Play) {
   })
 }
 
-/** Drag to any moment of the play. The red tick is when the selected player's job matters most. */
+/**
+ * Drag to any moment of the play. The red tick is when the selected player's job matters most: the engine's
+ * `momentOf`, unchanged. The job line above holds his job for its first `JOB_SECONDS` after the snap as a floor
+ * for reading (see Overlay), so for a player whose moment is at the snap the tick and the switch to "why" differ.
+ */
 export function Timeline() {
   const play = useStore((s) => s.play)
   const selected = useStore((s) => s.selected)

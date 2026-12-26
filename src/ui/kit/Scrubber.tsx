@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import './kit.css'
+import { quietLabels } from './quietLabels'
 
 export interface Mark {
   /** Where on the line, from 0 to `max`. */
@@ -21,15 +23,42 @@ export interface ScrubberProps {
   onScrub: (value: number) => void
 }
 
-/** A hand-drawn line with marks and a thumb you drag. The value runs from 0 to `max`. */
+/**
+ * A hand-drawn line with marks and a thumb you drag. The value runs from 0 to `max`. When two labels would overlap,
+ * the later one is left out and only its tick shows.
+ */
 export function Scrubber({ label, value, max, step, valueText, marks, onScrub }: ScrubberProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const [quiet, setQuiet] = useState<boolean[]>([])
+
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => {
+      const spans = [...el.querySelectorAll<HTMLElement>('.kit-mark')].map((span) => {
+        const r = span.getBoundingClientRect()
+        return { left: r.left, right: r.right, text: Boolean(span.textContent) }
+      })
+      const next = quietLabels(spans)
+      setQuiet((old) => (old.length === next.length && old.every((q, i) => q === next[i]) ? old : next))
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [marks, max])
+
   return (
-    <div className="kit-scrubber">
+    <div className="kit-scrubber" ref={box}>
       <svg viewBox="0 0 300 8" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 4.3C31 3.2 66 4.9 104 4.1s78-1.2 112 .1 58 .7 84-.4" />
       </svg>
       {marks.map((mark, i) => (
-        <span key={i} className={mark.strong ? 'kit-mark kit-strong' : 'kit-mark'} style={{ left: `${(mark.at / max) * 100}%` }}>
+        <span
+          key={i}
+          className={['kit-mark', mark.strong && 'kit-strong', quiet[i] && 'kit-quiet'].filter(Boolean).join(' ')}
+          style={{ left: `${(mark.at / max) * 100}%` }}
+        >
           {mark.text}
         </span>
       ))}

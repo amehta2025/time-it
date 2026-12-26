@@ -31,6 +31,11 @@ export const JOBS: Record<Id, string> = {
   RG: 'Step back and stop the defender in front of you.',
   RT: 'Step back and keep the rightmost rusher outside.',
 }
+/** The line that replaces the job once it matters, for the players the tests check. */
+export const WHYS = {
+  H: 'You draw the deep defender away from X.',
+  X: 'H draws the deep defender away from your path.',
+} as const
 /** A moment when every player still shows his job rather than why it matters. */
 export const EARLY = 0.3
 

@@ -1,4 +1,4 @@
-import type { Play, Player, Role } from '../engine'
+import type { Play, Player, Role, Team } from '../engine'
 
 /** What each role is called, for screen readers. */
 const ROLES: Record<Role, string> = {
@@ -6,12 +6,16 @@ const ROLES: Record<Role, string> = {
   DL: 'Defensive lineman', LB: 'Linebacker', CB: 'Cornerback', S: 'Safety',
 }
 
-/** Labels coaches use that already say who the player is. */
-const KNOWN: Record<string, string> = {
-  QB: 'Quarterback', RB: 'Running back', FB: 'Fullback',
-  LT: 'Left tackle', LG: 'Left guard', C: 'Center', RG: 'Right guard', RT: 'Right tackle',
-  DE: 'Defensive end', DT: 'Defensive tackle', NT: 'Nose tackle', CB: 'Cornerback', NB: 'Nickel back',
-  SS: 'Strong safety', FS: 'Free safety', WIL: 'Weak-side linebacker', MIK: 'Middle linebacker', SAM: 'Strong-side linebacker',
+/** Labels coaches use that already say who the player is, on each team. A defender labelled "C" is not a center. */
+const KNOWN: Record<Team, Record<string, string>> = {
+  offense: {
+    QB: 'Quarterback', RB: 'Running back', FB: 'Fullback',
+    LT: 'Left tackle', LG: 'Left guard', C: 'Center', RG: 'Right guard', RT: 'Right tackle',
+  },
+  defense: {
+    DE: 'Defensive end', DT: 'Defensive tackle', NT: 'Nose tackle', CB: 'Cornerback', NB: 'Nickel back',
+    SS: 'Strong safety', FS: 'Free safety', WIL: 'Weak-side linebacker', MIK: 'Middle linebacker', SAM: 'Strong-side linebacker',
+  },
 }
 
 /**
@@ -19,7 +23,7 @@ const KNOWN: Record<string, string> = {
  * such as two cornerbacks, gets the side of the ball he lines up on, so every name in the play is different.
  */
 export function nameOf(play: Play, player: Player): string {
-  const known = KNOWN[player.label]
+  const known = Object.hasOwn(KNOWN[player.team], player.label) ? KNOWN[player.team][player.label] : undefined
   let name = known ?? `${ROLES[player.role]} ${player.label}`
   const twins = play.players.filter((p) => p.team === player.team && p.label === player.label)
   if (twins.length > 1) {
