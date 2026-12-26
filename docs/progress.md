@@ -19,8 +19,8 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T6 | Stroke recognition | 3 | T1 | merged | — | #22 |
 | T7 | Player interactions | 4 | T3, T5 | merged | — | #18 |
 | T8 | Formations and editing | 4 | T1, T6 | merged | — | #25 |
-| T9 | Example plays | 5 | T5, T7, T8 | in progress | — | — |
-| T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
+| T9 | Example plays | 5 | T5, T7, T8 | merged | — | #27 |
+| T10 | Migration | 5 (after T9) | T2, T9 | in progress | — | — |
 | T11 | Player placement | 6 | T4, T8, T10 | not started | T10 | — |
 | T12 | Persistence | 6 | T10 | not started | T10 | — |
 | T13 | Drawing | 7 | T6, T11 | not started | T11 | — |
@@ -120,6 +120,8 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T10 · Migration
 - **Folders:** `src/engine/` (delete `legacy/`), `src/scene/`, `src/ui/`, `src/store.ts`, `src/App.tsx`, `src/main.tsx`
 - **Delivers:** the app running on the version 1 engine and plays; any player id and 1–30 players in scene and UI; the legacy engine and version 0 plays deleted; migration fixtures for version 1.
+- **Also (from T9):** 10-second recordings of Dagger, Mesh and Counter in page, player and sideline views. Add the migration runner test with a real synthetic migration (T1 review L6).
+- **Player picker:** option A, a scrolling strip in the existing panel row with 44 × 44 targets; Playwright check at 1, 11, 22 and 30 players at 390 px.
 - **Also (from T4):** redesign the player picker so every target is at least 44 × 44 px at 390 px for any player count from 1 to 30 (today's 11-button row is 33 px wide on phones). Raise the timeline labels from 15 to 16 px (`src/ui/kit/kit.css`). Correct the kit's "every control is 44 px" comments once true. Show old and new reference images side by side.
 - **Acceptance:** T2 smoke tests pass; every screenshot change is shown old-beside-new in the PR and accepted by the reviewer and orchestrator; no file imports `legacy`; a play with 1 player and one with 30 both play.
 
@@ -225,3 +227,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-25 · T7 merged (#18) after four Claude review rounds: overlap between blockers and rushers fixed (gap against every opposing blocker), no pre-snap contact, no blocker jumps, optimizations proven bit-identical on 400 random plays. Contact rules and the full-line 60 ms cold budget written into the spec. T6 must rebase onto T7. Engine agent waits for T8 (frontend agent) before T9.
 - 2026-12-26 · T6 merged (#22) after four review rounds (Codex, a stalled Claude re-review, then Codex twice): no clamping, order-preserving Fréchet tolerance, backtracks kept, inclusive 0.5 yd, readStroke about 2 ms for 2,000 samples. Spec §7 updated. T8 starts. Delays: Codex usage limit (17:30–21:00 UTC 25 Dec) and a second overnight outage on this machine (about 17:45 25 Dec to 04:50 26 Dec UTC).
 - 2026-12-26 · T8 merged (#25) after three Codex review rounds: drawn runs start where the player actually is, moved players carry their routes, identical edits add no undo step, formation reapply is stable. Spec §8 updated. T9 starts.
+- 2026-12-26 · T9 merged (#27, squashed to keep review images out of history) after four Claude review rounds: Mesh coverage contested, Dagger safety reacts to the seam, Counter rebuilt as a real counter with no staged defenders. Recordings moved to T10. T10 starts.
