@@ -417,8 +417,12 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 ## 7. Drawing and recognition
 
 - **A stroke is raw input.** `src/scene/` turns screen touches into field yards and passes the stroke on unchanged. It is stored on the `run` action as `stroke` and never edited afterwards.
-- **A path is processed input.** `readStroke` removes jitter and redundant points. Every point of the path is within `STROKE_TOLERANCE` (0.5 yards) of the stroke, and every point of the stroke is within the same distance of the path. The only exception: the path's start attaches to the player if the stroke began within 1.5 yards of him.
+- **A path is processed input.** `readStroke` removes jitter and redundant points. The tolerance keeps the order of the drawing: travelling along the path from start to end stays within `STROKE_TOLERANCE` (0.5 yards, inclusive) of travelling along the stroke in the order it was drawn (Fréchet distance). So a run that doubles back keeps its backtrack. The only exception: the path's start attaches to the player if the stroke began within 1.5 yards of him and attaching does not collapse the stroke.
+- **Nothing is clamped or cut.** If the faithful path leaves the field or needs more than 200 points, `readStroke` still returns it and `parsePlay` reports the problem, naming the player. The editor refuses that edit and shows the problem. The simplifier is greedy, so a very long, dense stroke can occasionally need more points than the fewest possible; T19 measures this on real strokes.
+- **Strokes shorter than 1 yard are taps.** `readStroke` returns `null` only for them.
+- `readStroke` takes under 16 ms (median CPU time in Node) for a 2,000-sample stroke.
 - **Recognition is a guess.** `readStroke` may return a route name and depth. The editor shows it as a suggestion. It is stored in `route` only when the user accepts it. Defense strokes are never named.
+- **`setDepth`** moves the break recognition chose (the vertex at the stored depth). The `route-depth` suggestion offers the nearest whole yard, and only when the result is a valid play.
 - **Editing a path by hand** changes `path` and leaves `stroke` alone.
 - T19 measures `readStroke` on a fixed set of real strokes and keeps it within these limits.
 

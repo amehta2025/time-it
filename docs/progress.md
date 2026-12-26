@@ -16,9 +16,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T3 | Movement | 2 | T1 | merged | — | #11 |
 | T4 | UI kit | 2 | T2 | merged | — | #20 |
 | T5 | Ball engine | 3 | T3 | merged | — | #14 |
-| T6 | Stroke recognition | 3 | T1 | in progress | — | — |
+| T6 | Stroke recognition | 3 | T1 | merged | — | #22 |
 | T7 | Player interactions | 4 | T3, T5 | merged | — | #18 |
-| T8 | Formations and editing | 4 | T1, T6 | not started | T6 | — |
+| T8 | Formations and editing | 4 | T1, T6 | in progress | — | — |
 | T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
 | T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
 | T11 | Player placement | 6 | T4, T8, T10 | not started | T10 | — |
@@ -167,6 +167,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T19 · Drawing evaluation
 - **Folders:** `src/engine/` (stroke code), test fixtures
 - **Delivers:** a fixed set of at least 100 real strokes captured with T13, labelled; a test that reports tolerance and recognition accuracy; tuning to meet the targets.
+- **Also (from T6):** report how often greedy simplification needs more than 200 points on real strokes when a shorter fit exists; if it happens on any real stroke, make the simplifier find it.
 - **Acceptance:** 100 % of strokes within the §7 tolerance; at least 90 % of labelled strokes recognised as their labelled route, and no defense stroke named.
 
 ### T20 · Production hardening
@@ -221,3 +222,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-25 · T2 merged (#12) after two Codex review rounds: exact job lines, real touch scrubbing, speed and camera-easing checks, first-draw idle rule; three consecutive green runs on bc8a656. `npm run test:browser` runs the phone and desktop suites; reference screenshots live in `e2e/screenshots/`. T4 starts. T7 in review: contact gap fixed overlap, cold performance being reduced.
 - 2026-12-25 · T4 merged (#20) after Codex review: kit imports React only, references unchanged, scrubber now 44 px tall. Player picker width and 16 px labels moved to T10. T6 started.
 - 2026-12-25 · T7 merged (#18) after four Claude review rounds: overlap between blockers and rushers fixed (gap against every opposing blocker), no pre-snap contact, no blocker jumps, optimizations proven bit-identical on 400 random plays. Contact rules and the full-line 60 ms cold budget written into the spec. T6 must rebase onto T7. Engine agent waits for T8 (frontend agent) before T9.
+- 2026-12-26 · T6 merged (#22) after four review rounds (Codex, a stalled Claude re-review, then Codex twice): no clamping, order-preserving Fréchet tolerance, backtracks kept, inclusive 0.5 yd, readStroke about 2 ms for 2,000 samples. Spec §7 updated. T8 starts. Delays: Codex usage limit (17:30–21:00 UTC 25 Dec) and a second overnight outage on this machine (about 17:45 25 Dec to 04:50 26 Dec UTC).
