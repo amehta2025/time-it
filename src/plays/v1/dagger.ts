@@ -40,7 +40,7 @@ export const dagger: Play = {
     },
   }, {
     ...fourManRush(),
-    // Cover 3 splits the deep field into thirds above four short zones.
+    // The deep thirds are uneven on purpose so H's seam falls in the free safety's zone.
     LCB: [{ do: 'guard', area: { x: [-26.67, -13], y: [12, 30] } }],
     FS: [{ do: 'guard', area: { x: [-13, 9], y: [12, 30] }, for: 4 }, { do: 'follow', target: 'X', offset: { x: 2, y: 3 } }],
     RCB: [{ do: 'guard', area: { x: [9, 26.67], y: [12, 30] }, for: 1.8 }, { do: 'follow', target: 'Z', offset: { x: 2.5, y: 3 } }],

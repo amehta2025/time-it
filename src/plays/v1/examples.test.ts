@@ -127,11 +127,43 @@ it('Counter hands off after a step left, then runs right as both pullers block',
   }
   const crossing = stateAt(play, 2.5)
   expect(crossing.RB.y).toBeGreaterThan(0)
-  expect(crossing.RB.x).toBeGreaterThan(crossing.RE.x)
+  expect(crossing.RB.x).toBeGreaterThan(crossing.LT.x)
+  expect(crossing.RB.x).toBeLessThan(crossing.LG.x)
+  expect(crossing.LG.x).toBeLessThan(crossing.RE.x)
   const { LT, LG } = stateAt(play, 2.8)
-  expect(LT.engaged).toBe('WLB')
+  expect(LT.engaged).toBe('MLB')
   expect(LG.engaged).toBe('RE')
   expect(LT.x).toBeGreaterThan(0)
   expect(LG.x).toBeGreaterThan(LT.x)
   expect(ballAt(play, end)).toMatchObject({ holder: 'RB', x: 9, y: 15 })
+})
+
+it('Counter leads through the gap and meets the play-side linebacker at the line', () => {
+  const play = read(counter)
+  const [pull, block] = eventsOf(play).actions.LT
+  expect(pull.do).toBe('run')
+  expect(block.do).toBe('block')
+  const { LT, RB } = stateAt(play, block.begin)
+  expect(LT.y).toBeGreaterThan(RB.y)
+  const crossing = stateAt(play, 2.5)
+  expect(crossing.LT.engaged).toBe('MLB')
+  expect(Math.abs(crossing.LT.y)).toBeLessThanOrEqual(1)
+  expect(crossing.LG.engaged).toBe('RE')
+})
+
+it('Counter brings both safeties toward the runner by 2.5 seconds and closes from either side', () => {
+  const play = read(counter)
+  const start = stateAt(play, 0)
+  const crossing = stateAt(play, 2.5)
+  const finish = stateAt(play, eventsOf(play).end)
+  for (const id of ['SS', 'FS']) {
+    const { RB } = crossing
+    const initial = Math.hypot(start[id].x - RB.x, start[id].y - RB.y)
+    const closing = Math.hypot(crossing[id].x - RB.x, crossing[id].y - RB.y)
+    expect(closing).toBeLessThan(initial - 1)
+    expect(crossing[id].y).toBeGreaterThan(RB.y)
+    expect(Math.hypot(finish[id].x - finish.RB.x, finish[id].y - finish.RB.y)).toBeLessThan(3)
+  }
+  expect(finish.SS.x).toBeGreaterThan(finish.RB.x)
+  expect(finish.FS.x).toBeLessThan(finish.RB.x)
 })
