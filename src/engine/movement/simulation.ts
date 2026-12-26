@@ -52,6 +52,7 @@ interface Simulation {
 
 const cache = new WeakMap<Play, Simulation>()
 const BODY_TURN = 8
+const BACKPEDAL_SPEED = 5.5
 const HEAD_TURN = 11
 const LOOK_EARLY = 0.3
 
@@ -179,82 +180,96 @@ function approach(current: number, target: number, max: number) {
   return current + delta
 }
 
-// Resolve the ball and holder once per tick. Each player keeps independent
-// cursors for the current run and the look-ahead point.
+// Share ball positions across the roster, then walk each action in time order.
+// The same trace and gaze rules apply for the whole span of an action.
 function orient({ start, end, ball, plans }: Simulation) {
   const tick = DT, bodyTurn = BODY_TURN * tick, headTurn = HEAD_TURN * tick, neck = NECK
   const n = Math.ceil((end - start) / tick) + 1
-  const roster = Array.from(plans.values(), plan => {
-    for (const step of plan.steps) if (step.open) step.end = Math.max(step.begin, end)
-    const { player } = plan
-    plan.facing = new Float64Array(n)
-    plan.looking = new Float64Array(n)
-    plan.facing[0] = plan.looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
-    return { plan, current: segmentCursor(), ahead: segmentCursor(), stepIndex: -1 }
-  })
-  for (let i = 1; i < n; i++) {
-    const t = start + i * tick
-    const gaze = ball?.gaze(t)
-    let holder: Vec | null | undefined
-    for (let j = 0; j < roster.length; j++) {
-      const cursor = roster[j]
-      const { player, steps, facing, looking, contacts } = cursor.plan
-      while (cursor.stepIndex + 1 < steps.length && steps[cursor.stepIndex + 1].begin <= t) cursor.stepIndex++
-      const step = steps[cursor.stepIndex]
-      const active = step && t < step.end
+  for (const { steps } of plans.values()) {
+    for (const step of steps) if (step.open) step.end = Math.max(step.begin, end)
+  }
+  const gazes = ball && Array.from({ length: n }, (_, i) => ball.gaze(start + i * tick))
+  const holders = new Array<Vec | null | undefined>(n)
+  for (const plan of plans.values()) {
+    const { player, steps, contacts } = plan
+    const facing = plan.facing = new Float64Array(n)
+    const looking = plan.looking = new Float64Array(n)
+    facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
+    const current = segmentCursor(), ahead = segmentCursor()
+    let i = 1
+    // The span before the first step also covers a stationary player.
+    for (let j = -1; j < steps.length; j++) {
+      const step = steps[j]
+      const until = steps[j + 1]?.begin ?? Infinity
       const trace = step?.trace
       const knots = step?.knots
-      let body = facing[i - 1]
-      let travelling = false
-      let index = 0
-      if (trace) {
-        index = trace.time[i] === t ? i : trace.index(t)
-        travelling = active && (trace.speed[index] > 0 || trace.speed[index + 1] > 0)
-        if (travelling) body = approach(body, trace.dir[index], bodyTurn)
-      } else if (active && knots) {
-        index = cursor.current(step, t)
-        travelling = true
-        body = approach(body, heading(step, index), bodyTurn)
-      }
-      let focus = gaze?.all
-      if (!focus && gaze) {
-        if (gaze.receiver === player.id) focus = gaze.air
-        else if (gaze.passer === player.id) focus = gaze.target
-      }
-      if (!focus && active && trace) {
-        const action = player.actions![step.index]
-        if (action.do === 'guard') {
-          if (holder === undefined) {
-            const id = ball?.at(t).holder
-            holder = id ? position(plans.get(id)!, t) : null
+      const action = step && player.actions![step.index]
+      const coverage = step?.do === 'guard' || step?.do === 'follow'
+      for (; i < n; i++) {
+        const t = start + i * tick
+        if (t >= until) break
+        const gaze = gazes?.[i]
+        const active = step && t < step.end
+        let body = facing[i - 1]
+        let travelling = false
+        let index = 0
+        if (trace) {
+          index = trace.time[i] === t ? i : trace.index(t)
+          travelling = active && (trace.speed[index] > 0 || trace.speed[index + 1] > 0)
+        } else if (active && knots) {
+          index = current(step, t)
+          travelling = true
+          body = approach(body, heading(step, index), bodyTurn)
+        }
+        let focus = gaze?.all
+        if (!focus && gaze) {
+          if (gaze.receiver === player.id) focus = gaze.air
+          else if (gaze.passer === player.id) focus = gaze.target
+        }
+        if (!focus && active && trace) {
+          if (action.do === 'guard') {
+            let holder = holders[i]
+            if (holder === undefined) {
+              const id = ball?.at(t).holder
+              holders[i] = holder = id ? position(plans.get(id)!, t) : null
+            }
+            // During the snap there is no holder yet. Track the ball until it arrives.
+            focus = holder ?? gaze?.air
+          } else if (action.do === 'follow' || action.do === 'block') {
+            const id = action.target ?? contacts?.[i]?.id
+            if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
+            else if (id) focus = position(plans.get(id)!, t)
           }
-          focus = holder ?? undefined
-        } else if (action.do === 'follow' || action.do === 'block') {
-          const id = action.target ?? contacts?.[i]?.id
-          if (id === 'ball') focus = ball?.at(t) ?? { x: 0, y: 0 }
-          else if (id) focus = position(plans.get(id)!, t)
         }
-      }
-      let target: number | undefined
-      if (focus) {
-        if (trace && (trace.time[index] === t || index === trace.last)) {
-          const dx = focus.x - trace.x[index], dy = focus.y - trace.y[index]
-          if (dx || dy) target = Math.atan2(dx, dy)
-        } else {
-          const here = trace?.sample(t) ?? (knots ? sample(knots, t, active ? index : undefined)
-            : step?.origin ?? player.start)
-          if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
+        let target: number | undefined
+        if (focus) {
+          if (trace && (trace.time[index] === t || index === trace.last)) {
+            const dx = focus.x - trace.x[index], dy = focus.y - trace.y[index]
+            if (dx || dy) target = Math.atan2(dx, dy)
+          } else {
+            const here = trace?.sample(t) ?? (knots ? sample(knots, t, active ? index : undefined)
+              : step?.origin ?? player.start)
+            if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
+          }
         }
+        if (trace && travelling) {
+          const travel = trace.dir[index]
+          // Within 78 degrees of directly away from the focus, shuffle or
+          // backpedal until running speed. Use the gaze target before neck limits.
+          const desired = coverage && target !== undefined && trace.speed[index] < BACKPEDAL_SPEED &&
+            Math.cos(travel - target) < -0.2 ? target : travel
+          body = approach(body, desired, bodyTurn)
+        }
+        if (target === undefined && travelling) {
+          const later = t + LOOK_EARLY
+          const future = stepAt(steps, later)
+          const next = (future?.knots || future?.trace) && future.begin <= step.end && future.end > future.begin ? future : step
+          target = next.trace ? next.trace.dir[Math.min(next.trace.last - 1, next.trace.index(later))]
+            : heading(next, ahead(next, later))
+        }
+        facing[i] = body
+        looking[i] = approach(body, approach(looking[i - 1], target ?? body, headTurn), neck)
       }
-      if (target === undefined && travelling) {
-        const later = t + LOOK_EARLY
-        const future = stepAt(steps, later)
-        const next = (future?.knots || future?.trace) && future.begin <= step.end && future.end > future.begin ? future : step
-        target = next.trace ? next.trace.dir[Math.min(next.trace.last - 1, next.trace.index(later))]
-          : heading(next, cursor.ahead(next, later))
-      }
-      facing[i] = body
-      looking[i] = approach(body, approach(looking[i - 1], target ?? body, headTurn), neck)
     }
   }
 }

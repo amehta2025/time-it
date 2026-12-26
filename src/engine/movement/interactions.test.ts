@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest'
+import { angleTo, turn } from './geometry'
 import * as interactions from './interactions'
 import {
-  BODIES, CONTACT_GAP, DT, REACTION, REACH, checkPlay, eventsOf, momentOf, pathOf, stateAt,
+  BODIES, CONTACT_GAP, DT, NECK, REACTION, REACH, ballAt, checkPlay, eventsOf, momentOf, pathOf, stateAt,
   type Action, type Play, type Player,
 } from '..'
 
@@ -96,6 +97,60 @@ it('looks at the holder while guarding and the target while following or blockin
   expect(d2.looking).toBeCloseTo(Math.PI / 4)
   expect(d3.looking).toBeCloseTo(Math.atan2(1, 0.4))
   expect(d.facing).toBe(0)
+})
+
+it('backpedals into a deep third facing the snap and QB, then turns to run at 5.5 yd/s', () => {
+  const corner = player('d', -18, 8, { do: 'guard', area: { x: [-26, -10], y: [12, 30] } })
+  corner.start.facing = Math.PI
+  const p = play(player('qb', 0, -6), corner)
+  p.ball = { events: [{ type: 'snap', to: 'qb' }] }
+  const snap = stateAt(p, 0.2).d
+  expect(snap.facing).toBeCloseTo(angleTo(snap, ballAt(p, 0.2)))
+  const slow = stateAt(p, 50 * DT)
+  expect(slow.d.y).toBeGreaterThan(corner.start.y)
+  expect(slow.d.speed).toBeLessThan(5.5)
+  expect(slow.d.facing).toBeCloseTo(angleTo(slow.d, slow.qb))
+  const fast = stateAt(p, 51 * DT).d
+  expect(fast.speed).toBeGreaterThan(5.5)
+  expect(turn(slow.d.facing, fast.facing)).toBeCloseTo(-8 * DT)
+  expect(stateAt(p, 1.3).d.facing).toBeCloseTo(0)
+
+  const copy = structuredClone(p)
+  let previous = stateAt(p, 0).d
+  for (let frame = 1; frame <= 180; frame++) {
+    const d = stateAt(p, frame * DT).d
+    expect(Math.abs(turn(previous.facing, d.facing))).toBeLessThanOrEqual(8 * DT + 1e-10)
+    expect(Math.abs(turn(d.facing, d.looking))).toBeLessThanOrEqual(NECK + 1e-10)
+    expect(stateAt(copy, frame * DT).d).toEqual(d)
+    previous = d
+  }
+})
+
+it('keeps a slow coverage drop square to the receiver, then tracks the airborne pass', () => {
+  const corner = player('d', 3, 4, { do: 'follow', target: 'x', offset: { x: 3, y: 12 } })
+  corner.start.facing = Math.PI
+  const p = play(player('qb', 6, -4), player('x', 0, 0, { do: 'run', path: [{ x: 0, y: 20 }] }), corner)
+  const { d, x } = stateAt(p, 0.6)
+  expect(d.y).toBeGreaterThan(corner.start.y)
+  expect(d.speed).toBeLessThan(5.5)
+  expect(turn(d.facing, angleTo(d, x))).toBeCloseTo(0)
+
+  const pass: Play = { ...p, ball: { events: [{ type: 'snap', to: 'qb' }, { type: 'throw', to: 'x', at: 0.4 }] } }
+  const ball = ballAt(pass, 0.65)
+  const cover = stateAt(pass, 0.65).d
+  expect(ball.holder).toBeNull()
+  expect(turn(cover.facing, angleTo(cover, ball))).toBeCloseTo(0)
+})
+
+it('uses the angle to the target for a lateral shuffle and runs toward a target ahead', () => {
+  const p = play(player('x', 0, 0),
+    player('d', 2, 6, { do: 'follow', target: 'x', offset: { x: 10, y: 6 } }),
+    player('d2', 0, -6, { do: 'follow', target: 'x', offset: { x: 8, y: -6 } }),
+    player('d3', -4, -6, { do: 'follow', target: 'x', offset: { x: 4, y: -6 } }))
+  const { x, d, d2, d3 } = stateAt(p, 0.55)
+  expect(d.facing).toBeCloseTo(angleTo(d, x))
+  expect(d2.facing).toBeCloseTo(Math.PI / 2)
+  expect(d3.facing).toBeCloseTo(Math.PI / 2)
 })
 
 it('builds the next run from the actual off-grid endpoint and reports a late start', () => {
