@@ -462,6 +462,12 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 | Draw | Place players, draw paths, set jobs, set the ball. | Page, flat |
 | Playbook | Open, create from template, duplicate, rename, delete, share. | List |
 
+### Watch screen
+
+- The panel shows the selected player's job, then his why. The job stays until his `momentOf` or 1 s after the snap, whichever is later, so there is time to read it.
+- The timeline marks the snap and every ball event, plus a red tick at the selected player's `momentOf`. A label that would overlap one already shown is hidden and keeps its tick; ball events win over "Start".
+- The player picker is one scrolling strip of 44 × 44 px targets for any number of players; a part-hidden label at the edge shows that it scrolls.
+
 ### Draw mode gestures
 
 - Tap a player: select him. His panel opens.
@@ -490,6 +496,7 @@ Unchanged from the current app. These rules are kept in `AGENTS.md`:
 
 - Paper, ink and **one** accent color, used only for the selected player. No second color without the repo owner's approval; problems are shown with ink marks (circled, underlined), not color.
 - Flat view: X's, O's and route lines drawn by hand on a playbook page. Players with no actions yet are drawn with a dashed outline.
+- The page draws each run as authored, clipped to the page. A receiver who is not the target has his line cut where he is 0.5 s before the catch. A run shorter than 2 yd has no arrowhead, and a run followed by a block ends in a block bar.
 - 3D view: simple pieces with a body, shoulders and a head that clearly turns. No faces, no realistic athletes.
 - No gradients, glass panels, glows, neon, emoji or default rounded cards with shadows.
 - Player movement comes only from `stateAt`. Easing is for the page, camera and interface only. The camera never jumps. Everything can be interrupted.
@@ -520,9 +527,4 @@ Until a task asks for them: accounts, a backend, collaboration, voice, AI-genera
 
 ## 14. Current state
 
-At the time of writing, `main` holds the version 0 engine (`src/engine/schema`, `src/engine/movement`) and the Watch experience for Dagger, Mesh and Counter. Two parts of that engine break the principles above and are retired in T10:
-
-- The quarterback's `read` picks the first open receiver (`src/engine/movement/simulate.ts`, `plan`). That is predictive.
-- Defenders follow built-in Cover 3 logic (`src/engine/movement/coverage.ts`). Defense must be authored.
-
-Until T10 merges, the app keeps running on the version 0 engine. New engine code lives next to it and does not change it.
+Since T10, `main` runs on the version 1 engine and the version 1 Dagger, Mesh and Counter (`src/plays/v1`). The version 0 engine, with its predictive quarterback read and built-in Cover 3, is deleted. Watch mode is the only mode; Draw (T11) and Playbook (T17) are next.

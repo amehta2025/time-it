@@ -20,9 +20,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T7 | Player interactions | 4 | T3, T5 | merged | — | #18 |
 | T8 | Formations and editing | 4 | T1, T6 | merged | — | #25 |
 | T9 | Example plays | 5 | T5, T7, T8 | merged | — | #27 |
-| T10 | Migration | 5 (after T9) | T2, T9 | in progress | — | — |
-| T11 | Player placement | 6 | T4, T8, T10 | not started | T10 | — |
-| T12 | Persistence | 6 | T10 | not started | T10 | — |
+| T10 | Migration | 5 (after T9) | T2, T9 | merged | — | #30 |
+| T11 | Player placement | 6 | T4, T8, T10 | in progress | — | — |
+| T12 | Persistence | 6 | T10 | not started | Engine agent finishing the defender-facing fix (#29) | — |
 | T13 | Drawing | 7 | T6, T11 | not started | T11 | — |
 | T14 | Files and links | 7 | T12 | not started | T12 | — |
 | T15 | Player panel | 8 | T7, T13 | not started | T13 | — |
@@ -128,6 +128,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T11 · Player placement
 - **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
 - **Delivers:** Draw mode; add, drag, remove and relabel players; pick a formation; undo and redo buttons.
+- **Also (from T10 review):** memoise the timeline marks so `Scrubber` does not rebuild its ResizeObserver and re-measure every frame, and re-measure once on `document.fonts.ready`. When a ball event's label clashes with "Start", hide "Start" and keep the ball event.
 - **Acceptance:** a drag is one undo step; browser tests for add, move, undo, redo at 390 px with touch.
 
 ### T12 · Persistence
@@ -228,3 +229,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-26 · T6 merged (#22) after four review rounds (Codex, a stalled Claude re-review, then Codex twice): no clamping, order-preserving Fréchet tolerance, backtracks kept, inclusive 0.5 yd, readStroke about 2 ms for 2,000 samples. Spec §7 updated. T8 starts. Delays: Codex usage limit (17:30–21:00 UTC 25 Dec) and a second overnight outage on this machine (about 17:45 25 Dec to 04:50 26 Dec UTC).
 - 2026-12-26 · T8 merged (#25) after three Codex review rounds: drawn runs start where the player actually is, moved players carry their routes, identical edits add no undo step, formation reapply is stable. Spec §8 updated. T9 starts.
 - 2026-12-26 · T9 merged (#27, squashed to keep review images out of history) after four Claude review rounds: Mesh coverage contested, Dagger safety reacts to the seam, Counter rebuilt as a real counter with no staged defenders. Recordings moved to T10. T10 starts.
+- 2026-12-26 · T10 merged (#30, squashed) after two Claude review rounds (the Codex reviewer hit its usage limit): short straight runs drawn as authored, overlapping timeline labels hidden, Counter's lineman runs end in block bars, job-to-why switch tested. The app now runs on the version 1 engine; the legacy engine and version 0 plays are gone. Spec §10, §11 and §14 updated. T11 starts; T12 starts when the engine agent finishes the defender-facing fix (#29, in review, hip-flip hysteresis being added).
