@@ -1,11 +1,13 @@
 import { PerspectiveCamera, Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { eventsOf, parsePlay, PLAYER_IDS, stateAt } from '../engine/legacy'
-import { dagger } from '../plays/dagger'
+import { eventsOf, parsePlay, stateAt } from '../engine'
+import { dagger } from '../plays/v1/dagger'
 import { PANEL_HEIGHT } from '../store'
 import { FOCUS_FIRST, pagePose, place, playerPose, sidelinePose, type Pose, type Screen } from './cameras'
 
-const play = parsePlay(dagger)
+const parsed = parsePlay(dagger)
+if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems))
+const play = parsed.play
 const screens: Screen[] = [{ width: 390, height: 844 }, { width: 1440, height: 900 }]
 
 function onScreen(pose: Pose, { width, height }: Screen, x: number, y: number, up = 0) {
@@ -54,7 +56,7 @@ it('the player camera sees what he looks at', () => {
 it('keeps the player in the picture all the way from the page to 3D', () => {
   for (const screen of screens) {
     const from = pagePose(screen)
-    for (const id of PLAYER_IDS) {
+    for (const { id } of play.players.filter((p) => p.team === 'offense')) {
       const man = stateAt(play, 0)[id]
       const to = playerPose(man, man.looking, screen)
       for (let u = 0; u <= 1; u += 0.05) {

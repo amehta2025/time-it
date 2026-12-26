@@ -1,24 +1,30 @@
 import { AnimatePresence, motion, MotionConfig } from 'motion/react'
-import { useEffect } from 'react'
-import { momentOf, PLAYER_IDS } from '../engine/legacy'
+import { useEffect, useMemo } from 'react'
+import { momentOf } from '../engine'
 import { PANEL_HEIGHT, useStore } from '../store'
 import { BottomPanel, Button, ChoiceRow } from './kit'
+import { nameOf, pickingOrder } from './names'
 import { Timeline } from './Timeline'
 import './ui.css'
 
 const Panel = motion.create(BottomPanel)
 
-const PICK_ORDER = ['QB', 'RB', 'X', 'H', 'Y', 'Z', 'LT', 'LG', 'C', 'RG', 'RT'] as const satisfies readonly (typeof PLAYER_IDS)[number][]
-const NAMES: Record<(typeof PICK_ORDER)[number], string> = {
-  QB: 'Quarterback', RB: 'Running back', X: 'Receiver X', H: 'Receiver H', Y: 'Tight end Y', Z: 'Receiver Z',
-  LT: 'Left tackle', LG: 'Left guard', C: 'Center', RG: 'Right guard', RT: 'Right tackle',
-}
+/** What a player with no job written yet shows. */
+const NO_JOB = 'No job written for this player yet.'
+
+/**
+ * His job shows at least this long after the snap before why it matters takes its place. Some moments come at the
+ * snap itself (a straight route has no cut), and the job must still be readable first.
+ */
+const JOB_SECONDS = 1
 
 /** One line at a time: first his job, then why it matters once it starts to matter. */
 function Line() {
   const selected = useStore((s) => s.selected)
-  const { job, why } = useStore((s) => s.play.assignments[s.selected])
-  const matters = useStore((s) => s.t >= momentOf(s.play, s.selected) - 0.15)
+  const player = useStore((s) => s.play.players.find((p) => p.id === s.selected))
+  const job = player?.job ?? NO_JOB
+  const why = player?.why ?? job
+  const matters = useStore((s) => s.t >= Math.max(momentOf(s.play, s.selected), JOB_SECONDS) - 0.15)
   return (
     <div className="line" aria-live="polite">
       <AnimatePresence mode="wait" initial={false}>
@@ -36,14 +42,14 @@ function Line() {
   )
 }
 
-const CHOICES = PICK_ORDER.map((id) => ({ value: id, text: id, label: NAMES[id] }))
-
 function Players() {
+  const play = useStore((s) => s.play)
   const flat = useStore((s) => s.view === 'page')
   const selected = useStore((s) => s.selected)
   const select = useStore((s) => s.select)
+  const choices = useMemo(() => pickingOrder(play).map((p) => ({ value: p.id, text: p.label, label: nameOf(play, p), group: p.team })), [play])
   // On the flat page you tap the drawing. The buttons stay for keyboards and screen readers.
-  return <ChoiceRow label="Players" choices={CHOICES} chosen={flat ? undefined : selected} onChoose={select} keyboardOnly={flat} />
+  return <ChoiceRow label="Players" choices={choices} chosen={flat ? undefined : selected} onChoose={select} keyboardOnly={flat} />
 }
 
 export function Overlay() {
