@@ -18,8 +18,8 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T5 | Ball engine | 3 | T3 | merged | — | #14 |
 | T6 | Stroke recognition | 3 | T1 | merged | — | #22 |
 | T7 | Player interactions | 4 | T3, T5 | merged | — | #18 |
-| T8 | Formations and editing | 4 | T1, T6 | in progress | — | — |
-| T9 | Example plays | 5 | T5, T7, T8 | not started | T7, T8 | — |
+| T8 | Formations and editing | 4 | T1, T6 | merged | — | #25 |
+| T9 | Example plays | 5 | T5, T7, T8 | in progress | — | — |
 | T10 | Migration | 5 (after T9) | T2, T9 | not started | T9 | — |
 | T11 | Player placement | 6 | T4, T8, T10 | not started | T10 | — |
 | T12 | Persistence | 6 | T10 | not started | T10 | — |
@@ -136,6 +136,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T13 · Drawing
 - **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
 - **Delivers:** drawing a run from the pen handle; strokes stored raw; route guess shown as a suggestion.
+- **Also (from T8 review):** consider an explicit no-attach option for `readStroke` (engine) so the editor need not pass an out-of-reach origin to keep a drawn start.
 - **Acceptance:** the stored stroke equals the touch input converted to yards; a recognised route is not stored until accepted; a drawn run is one undo step.
 
 ### T14 · Files and links
@@ -223,3 +224,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-25 · T4 merged (#20) after Codex review: kit imports React only, references unchanged, scrubber now 44 px tall. Player picker width and 16 px labels moved to T10. T6 started.
 - 2026-12-25 · T7 merged (#18) after four Claude review rounds: overlap between blockers and rushers fixed (gap against every opposing blocker), no pre-snap contact, no blocker jumps, optimizations proven bit-identical on 400 random plays. Contact rules and the full-line 60 ms cold budget written into the spec. T6 must rebase onto T7. Engine agent waits for T8 (frontend agent) before T9.
 - 2026-12-26 · T6 merged (#22) after four review rounds (Codex, a stalled Claude re-review, then Codex twice): no clamping, order-preserving Fréchet tolerance, backtracks kept, inclusive 0.5 yd, readStroke about 2 ms for 2,000 samples. Spec §7 updated. T8 starts. Delays: Codex usage limit (17:30–21:00 UTC 25 Dec) and a second overnight outage on this machine (about 17:45 25 Dec to 04:50 26 Dec UTC).
+- 2026-12-26 · T8 merged (#25) after three Codex review rounds: drawn runs start where the player actually is, moved players carry their routes, identical edits add no undo step, formation reapply is stable. Spec §8 updated. T9 starts.

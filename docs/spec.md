@@ -437,6 +437,9 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - **A gesture is one step.** Dragging a player shows a draft while the finger moves and commits once on release.
 - Selection, camera, time and view are never in history.
 - Accepting a suggestion commits `suggestion.next` as one step.
+- **Moving a player** (by hand or by applying a formation) carries his run paths by the same offset and shifts `route.depth` by the change in `y`. Raw strokes, guard areas and follow offsets stay as they are. If any moved route would be invalid, the whole edit is refused, naming each affected player; nothing is clamped and nothing is applied partly.
+- **Applying a formation** matches players by label, then role, preferring players already standing on a matching spot. Reapplying the same formation changes nothing.
+- **Drawing a run** starts from where the engine has him when the run begins (after any follow, block, guard or wait). If the run carries straight on from an earlier run, it starts from that run's last drawn point.
 
 ## 9. Library
 
