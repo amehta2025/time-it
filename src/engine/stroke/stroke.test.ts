@@ -57,21 +57,85 @@ const ROUTES: Record<RouteName, { shape: [number, number][]; depth?: number }> =
   wheel: { shape: [[0, 0], [4, 2], [5, 4], [5, 18]] },
 }
 
-/**
- * The two-way tolerance from spec §7, checked between the two lines. When the stroke attaches, its first point
- * is moved onto the player and the path is read as starting from him, as the spec allows.
- */
-function deviation(stroke: Stroke, path: Vec[], at: Vec, attached: boolean): number {
-  const drawn = stroke.points.map(([x, y]) => p(x, y))
-  const from = attached ? [at, ...drawn.slice(1)] : drawn
-  const to = attached ? [at, ...path] : path
-  // Dense samples along each line, so the check covers the segments, not only their ends.
-  const dense = (line: Vec[]) => line.flatMap((a, i) => {
-    if (i === 0) return [a]
-    const b = line[i - 1]
-    return Array.from({ length: 20 }, (_, k) => p(b.x + (a.x - b.x) * ((k + 1) / 20), b.y + (a.y - b.y) * ((k + 1) / 20)))
+/** The line through `line`'s points, sampled at least every `step` yards, ends and corners included. */
+function dense(line: Vec[], step = 0.05): Vec[] {
+  return line.flatMap((q, i) => {
+    if (i === 0) return [q]
+    const o = line[i - 1]
+    const pieces = Math.max(1, Math.ceil(Math.hypot(q.x - o.x, q.y - o.y) / step))
+    return Array.from({ length: pieces }, (_, k) => p(o.x + (q.x - o.x) * ((k + 1) / pieces), o.y + (q.y - o.y) * ((k + 1) / pieces)))
   })
-  return Math.max(...dense(to).map(q => toLine(q, from)), ...dense(from).map(q => toLine(q, to)))
+}
+
+type Span = [number, number] | null
+
+/** The part of the segment from `u` to `v`, as fractions of it, within `eps` of `c`. */
+function near(c: Vec, u: Vec, v: Vec, eps: number): Span {
+  const dx = v.x - u.x, dy = v.y - u.y, span = dx * dx + dy * dy
+  if (span === 0) return Math.hypot(c.x - u.x, c.y - u.y) <= eps ? [0, 1] : null
+  const along = ((c.x - u.x) * dx + (c.y - u.y) * dy) / span
+  const off2 = (c.x - u.x - along * dx) ** 2 + (c.y - u.y - along * dy) ** 2
+  if (off2 > eps * eps) return null
+  const half = Math.sqrt((eps * eps - off2) / span)
+  const [lo, hi] = [Math.max(0, along - half), Math.min(1, along + half)]
+  return lo <= hi ? [lo, hi] : null
+}
+
+const from = (s: Span, low: number): Span => (s && Math.max(s[0], low) <= s[1] ? [Math.max(s[0], low), s[1]] : null)
+
+/**
+ * The tolerance from spec §7: whether one can walk both lines from start to end, never stepping back on either, and
+ * stay within `eps`. That is a Fréchet distance of at most `eps`. Written independently of the code under test, as
+ * the exact decision of Alt and Godau (1995): which parts of the free space, the pairs of points within `eps`, can be
+ * reached from the two starts by moving forward on both lines. The free space in each pair of segments is convex,
+ * so it is enough to track the reachable part of each cell's edges.
+ */
+function frechetWithin(a: Vec[], b: Vec[], eps = STROKE_TOLERANCE): boolean {
+  const [n, m] = [a.length - 1, b.length - 1]
+  const close = (u: Vec, v: Vec) => Math.hypot(u.x - v.x, u.y - v.y) <= eps
+  if (!close(a[0], b[0]) || !close(a[n], b[m])) return false
+  // Reachable parts of the edges at a[i], one per segment of b, starting with a's first point.
+  let left: Span[] = []
+  let open = true
+  for (let j = 0; j < m; j++) {
+    const f = near(a[0], b[j], b[j + 1], eps)
+    left.push(open && f && f[0] === 0 ? f : null)
+    open = left[j] !== null && left[j]![1] === 1
+  }
+  let top: Span = null
+  open = true
+  for (let i = 0; i < n; i++) {
+    // The reachable part of the edge at b[0], along this segment of a.
+    const f = near(b[0], a[i], a[i + 1], eps)
+    let bottom: Span = open && f && f[0] === 0 ? f : null
+    open = bottom !== null && bottom[1] === 1
+    const right: Span[] = []
+    for (let j = 0; j < m; j++) {
+      const r = near(a[i + 1], b[j], b[j + 1], eps), t = near(b[j + 1], a[i], a[i + 1], eps)
+      right.push(r && (bottom ? r : left[j] ? from(r, left[j]![0]) : null))
+      bottom = t && (left[j] ? t : bottom ? from(t, bottom[0]) : null)
+    }
+    left = right
+    top = bottom
+  }
+  return (left[m - 1] !== null && left[m - 1]![1] === 1) || (top !== null && top[1] === 1)
+}
+
+/** Whether a path is within the tolerance of its stroke. When the stroke attaches, its first point is moved onto the player. */
+function faithful(stroke: Stroke, path: Vec[], at: Vec, attached: boolean): boolean {
+  const drawn = stroke.points.map(([x, y]) => p(x, y))
+  return attached ? frechetWithin([at, ...drawn.slice(1)], [at, ...path]) : frechetWithin(drawn, path)
+}
+
+/** Whether walking `line` passes within the tolerance of each of `waypoints`, in that order. */
+function visitsInOrder(line: Vec[], waypoints: Vec[]): boolean {
+  const walk = dense(line)
+  let i = 0
+  for (const w of waypoints) {
+    while (i < walk.length && Math.hypot(walk[i].x - w.x, walk[i].y - w.y) > STROKE_TOLERANCE) i++
+    if (i === walk.length) return false
+  }
+  return true
 }
 
 function read(stroke: Stroke, at: Vec, team: Team = 'offense') {
@@ -80,7 +144,7 @@ function read(stroke: Stroke, at: Vec, team: Team = 'offense') {
   // The attach rule from readStroke: close to him, and not so close to a return that the gesture would collapse.
   const rest = stroke.points.slice(1).map(([x, y]) => p(x, y))
   const attached = Math.hypot(stroke.points[0][0] - at.x, stroke.points[0][1] - at.y) <= 1.5 && lengthOf([at, ...rest]) >= 1
-  expect(deviation(stroke, result!.path, at, attached)).toBeLessThanOrEqual(STROKE_TOLERANCE)
+  expect(faithful(stroke, result!.path, at, attached)).toBe(true)
   return result!
 }
 
@@ -132,8 +196,40 @@ describe('readStroke (synthetic strokes)', () => {
     for (const corners of [zigzag, loop]) {
       const { path, route } = read(draw(corners), at)
       expect(route).toBeNull()
-      // Every corner he drew is still there, to within the tolerance.
+      // Every corner he drew is still there, to within the tolerance, and he reaches them in the order drawn.
       for (const corner of corners.slice(1)) expect(toLine(corner, [at, ...path])).toBeLessThanOrEqual(STROKE_TOLERANCE)
+      expect(visitsInOrder([at, ...path], corners)).toBe(true)
+    }
+  })
+
+  it('keeps a stroke that doubles back: out to 8 yards, back to 2, on to 12', () => {
+    // The review case. Every point of [12 yards straight] is on the drawing, but he would run 12 yards, not 24.
+    const at = p(0, 0)
+    const corners = [at, p(0, 8), p(0, 2), p(0, 12)]
+    const sparse: Stroke = { points: corners.map(({ x, y }, i) => [x, y, i / 10]) }
+    expect(read(sparse, at).path).toEqual([p(0, 8), p(0, 2), p(0, 12)])
+    for (const stroke of [draw(corners, { noise: 0 }), draw(corners), draw(corners, { seed: 21 })]) {
+      const { path, route } = read(stroke, at)
+      expect(visitsInOrder([at, ...path], corners)).toBe(true)
+      expect(lengthOf([at, ...path])).toBeGreaterThan(23)
+      expect(route).toBeNull()
+    }
+    // The check itself sees order: a straight 12 yards is on the drawing everywhere, yet 3 yards out of step.
+    expect(frechetWithin(corners, [at, p(0, 12)], 2.99)).toBe(false)
+    expect(frechetWithin(corners, [at, p(0, 12)], 3.01)).toBe(true)
+  })
+
+  it('keeps reversals in order: straight back to the start, and the same line run twice', () => {
+    const at = p(5, 0)
+    const back = [at, p(5, 10), at]
+    const twice = [at, p(5, 10), at, p(5, 10)]
+    const hook = [at, p(5, 12), p(5.3, 11.6), p(5, 8)]
+    for (const corners of [back, twice, hook]) {
+      for (const stroke of [draw(corners, { noise: 0 }), draw(corners, { seed: 4 })]) {
+        const { path } = read(stroke, at)
+        expect(visitsInOrder([at, ...path], corners)).toBe(true)
+        expect(lengthOf([at, ...path])).toBeGreaterThan(lengthOf(corners) - 2 * STROKE_TOLERANCE)
+      }
     }
   })
 
@@ -196,15 +292,46 @@ describe('readStroke (synthetic strokes)', () => {
   })
 
   it('fits a dense back-and-forth stroke in 200 points when a line through it stays within tolerance', () => {
-    // The review case: 300 samples swinging ±0.49 yards. Drawn points alone need 293, but a line down the middle fits.
-    const points: [number, number, number][] = Array.from({ length: 300 }, (_, i) => [i % 2 ? 0.49 : -0.49, i * 0.1, i / 100])
-    const at = p(-0.49, 0)
+    // The second review's case: 300 samples swinging ±0.499 yards. Drawn points alone need 293, but a line down the
+    // middle fits, as the reviewer's three points (start, straight up the middle, across to the end) show.
+    const points: [number, number, number][] = Array.from({ length: 300 }, (_, i) => [i % 2 ? 0.499 : -0.499, i * 0.1, i / 100])
+    // The player stands at (0, 0), so the stroke starts from him.
+    const at = p(0, 0)
+    const witness = [at, p(0, 29.9), p(0.499, 29.9)]
+    expect(frechetWithin([at, ...points.slice(1).map(([x, y]) => p(x, y))], witness)).toBe(true)
+    const { path } = read({ points }, at)
+    expect(path.length).toBeLessThanOrEqual(witness.length - 1)
+    expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
+  })
+
+  it('fits an irregular back-and-forth stroke in 200 points', () => {
+    // The second review's seeded case: 450 samples, each 0.49 yards to one side or the other at random.
+    let s = 1
+    const points: [number, number, number][] = Array.from({ length: 450 }, (_, i) => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0
+      return [s < 2147483648 ? -0.49 : 0.49, i * 0.1, i / 100]
+    })
+    const at = p(points[0][0], 0)
     const { path } = read({ points }, at)
     expect(path.length).toBeLessThanOrEqual(200)
     expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
   })
 
-  it('returns a stroke that truly needs more than 200 points as drawn, for parsePlay to report', () => {
+  it('fits 2,000 dense back-and-forth samples, and back-and-forth along a curve', () => {
+    // The second review's timing case, and the same swing along a bend, where the middle is a curve, not a line.
+    const straight: [number, number, number][] = Array.from({ length: 2000 }, (_, i) => [i % 2 ? 0.49 : -0.49, i * 0.03, i / 100])
+    const bend: [number, number, number][] = Array.from({ length: 2000 }, (_, i) => [
+      Math.sin(i / 200) * 8 + (i % 2 ? 0.45 : -0.45), i * 0.03, i / 100,
+    ])
+    for (const points of [straight, bend]) {
+      const at = p(points[0][0], 0)
+      const { path } = read({ points }, at)
+      expect(path.length).toBeLessThanOrEqual(200)
+      expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
+    }
+  })
+
+  it('returns a stroke that truly needs more than 200 points within the tolerance, for parsePlay to report', () => {
     // 300 sharp two-yard zigzags: no path within half a yard has fewer corners than that.
     const points: [number, number, number][] = Array.from({ length: 301 }, (_, i) => [i % 2 ? 2 : -2, i * 0.15, i / 100])
     const at = p(-2, 0)

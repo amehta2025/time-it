@@ -12,6 +12,8 @@ const SHORTEST_LEG = 0.75
 const MOST_LEGS = 3
 /** More turning than this in total is a loop or a scribble, not a route. */
 const MOST_TURNING = 200
+/** A coarse shape with more points than this is a scribble, not a route, so there is no need to finish it. */
+const MOST_SHAPE = 16
 
 /** One straight leg of the shape. `angle` is in degrees: 0 upfield, +90 toward his sideline, -90 toward the ball. */
 interface Leg { angle: number; length: number; from: Vec; to: Vec }
@@ -21,10 +23,14 @@ const between = (value: number, low: number, high: number) => value >= low && va
 /** Depths are measured to the tenth of a yard, which is finer than anyone draws. */
 const tenth = (value: number) => Math.round(value * 10) / 10
 
-/** The straight legs of the run's coarse shape, with angles mirrored so that +90° is toward his sideline. */
-function legsOf(line: readonly Vec[], at: Vec): Leg[] {
+/**
+ * The straight legs of the run's coarse shape, with angles mirrored so that +90° is toward his sideline, or `null`
+ * for a shape too busy to be a route.
+ */
+function legsOf(line: readonly Vec[], at: Vec): Leg[] | null {
   const outside = at.x >= 0 ? 1 : -1
-  const shape = simplify(line, SHAPE_TOLERANCE)
+  const shape = simplify(line, SHAPE_TOLERANCE, MOST_SHAPE)
+  if (!shape) return null
   const legs: Leg[] = []
   for (let i = 1; i < shape.length; i++) {
     const [from, to] = [shape[i - 1], shape[i]]
@@ -41,7 +47,7 @@ function legsOf(line: readonly Vec[], at: Vec): Leg[] {
  */
 export function stemEnd(line: readonly Vec[], at: Vec): Vec | null {
   const legs = legsOf(line, at)
-  return legs.length >= 2 ? legs[0].to : null
+  return legs && legs.length >= 2 ? legs[0].to : null
 }
 
 /**
@@ -72,7 +78,7 @@ export function stemEnd(line: readonly Vec[], at: Vec): Vec | null {
  */
 export function recognize(line: readonly Vec[], at: Vec): Route | null {
   const legs = legsOf(line, at)
-  if (legs.length === 0 || legs.length > MOST_LEGS) return null
+  if (!legs || legs.length === 0 || legs.length > MOST_LEGS) return null
 
   // Every turn goes the same way, and not too far in total.
   const turns = legs.slice(1).map((leg, i) => {
