@@ -11,7 +11,12 @@ export interface Problem {
 
 type Result = { ok: true; play: Play } | { ok: false; problems: Problem[] }
 type Path = Problem['where']
-const migrations = new Map<number, (input: unknown) => unknown>()
+/**
+ * Migration steps, keyed by the version each one upgrades from: the step at `v` turns a version `v` play into
+ * version `v + 1`. Version 1 is the first format, so there are none yet. Exported so tests can register synthetic
+ * steps; app code never changes it.
+ */
+export const migrations = new Map<number, (input: unknown) => unknown>()
 
 function error(code: string, where: Path, message: string, player?: Partial<Player>): Problem {
   return {

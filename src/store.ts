@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { eventsOf, parsePlay, type Play, type PlayerId } from './engine/legacy'
-import { dagger } from './plays/dagger'
+import { eventsOf, parsePlay, type Play } from './engine'
+import { dagger } from './plays/v1/dagger'
 
 export type View = 'page' | 'player' | 'sideline'
 
@@ -13,13 +13,14 @@ const REWIND_SPEED = 5
 export interface State {
   play: Play
   view: View
-  selected: PlayerId
+  /** The id of the player whose view and job are shown. */
+  selected: string
   /** Seconds since the snap. */
   t: number
   clock: 'stopped' | 'playing' | 'rewinding'
   /** 1 is real speed. */
   speed: 0.5 | 1
-  select: (id: PlayerId) => void
+  select: (id: string) => void
   showPage: () => void
   toggleSideline: () => void
   togglePlay: () => void
@@ -29,10 +30,25 @@ export interface State {
   tick: (seconds: number) => void
 }
 
+/** A built-in play, checked. A built-in that fails the check is a bug, so it stops the app loudly. */
+function builtIn(play: Play): Play {
+  const parsed = parsePlay(play)
+  if (!parsed.ok) throw new Error(`${play.name}: ${parsed.problems.map((p) => p.message).join(' ')}`)
+  return parsed.play
+}
+
+/** Who is shown first: the receiver of the play's first throw, or else the first player on offense, or anyone. */
+export function firstPick(play: Play): string {
+  const thrown = eventsOf(play).ball.find((row) => row.type === 'throw' && row.valid)?.to
+  return thrown ?? play.players.find((p) => p.team === 'offense')?.id ?? play.players[0].id
+}
+
+const play = builtIn(dagger)
+
 export const useStore = create<State>()((set) => ({
-  play: parsePlay(dagger),
+  play,
   view: 'page',
-  selected: 'X',
+  selected: firstPick(play),
   t: 0,
   clock: 'stopped',
   speed: 0.5,
