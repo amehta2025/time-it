@@ -37,7 +37,9 @@ export default defineConfig({
     { name: 'desktop', testIgnore: '**/look.e2e.ts', use: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
+    // The test build includes a hook to open plays of any size (src/main.tsx). The shipped build does not.
     command: `npm run build && npm run preview -- --port ${port} --strictPort`,
+    env: { VITE_TEST_HOOKS: '1' },
     url: `http://localhost:${port}`,
     reuseExistingServer: !ci,
     timeout: 180_000,

@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three'
-import type { PlayerState } from '../engine/legacy'
+import type { PlayerState } from '../engine'
 import { PANEL_HEIGHT } from '../store'
 
 /**
@@ -57,7 +57,7 @@ export function playerPose({ x, y }: Pick<PlayerState, 'x' | 'y'>, yaw: number, 
   return look(position, target, tall ? 66 : 48)
 }
 
-/** Raised, from the right sideline, wide enough for all 22 players. */
+/** Raised, from the right sideline, wide enough for the whole field width. */
 export function sidelinePose({ width, height }: Screen): Pose {
   const fov = 34
   const half = Math.tan((fov / 2) * rad)

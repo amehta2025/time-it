@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, Shape, ShapeGeometry } from 'three'
-import { PLAYER_IDS } from '../engine/legacy'
+import type { Play } from '../engine'
 import { useStore } from '../store'
 import { live, reducedMotion } from './live'
 import { drawPage } from './drawPage'
@@ -40,8 +40,11 @@ function binding() {
   return pen
 }
 
-/** The routes are inked in this order when the page opens. */
-const ORDER = ['LT', 'LG', 'C', 'RG', 'RT', 'H', 'X', 'Y', 'Z', 'RB', 'QB'] as const
+/** The routes are inked when the page opens: the line first, then everyone else in the play's order. */
+function inkingOrder(play: Play): string[] {
+  const offense = play.players.filter((p) => p.team === 'offense')
+  return [...offense.filter((p) => p.role === 'OL'), ...offense.filter((p) => p.role !== 'OL')].map((p) => p.id)
+}
 
 /** The page itself. In 3D it becomes the field the players stand on. */
 export function Notebook() {
@@ -58,7 +61,8 @@ export function Notebook() {
       field: layer(drawing.field),
       beyond: layer(drawing.beyond),
       marks: layer(drawing.marks),
-      routes: Object.fromEntries(PLAYER_IDS.map((id) => [id, layer(drawing.routes[id])])) as Record<(typeof PLAYER_IDS)[number], ReturnType<typeof layer>>,
+      routes: Object.fromEntries(Object.entries(drawing.routes).map(([id, pen]) => [id, layer(pen)])),
+      order: inkingOrder(play),
     }
   }, [play])
   const layers = useMemo(() => [parts.binding, parts.beyond, parts.field, ...Object.values(parts.routes), parts.marks], [parts])
@@ -87,9 +91,9 @@ export function Notebook() {
     const now = performance.now() / 1000
     started.current ??= now + 0.35
     const drawn = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started.current) / DRAW_SECONDS))
-    const total = ORDER.reduce((n, id) => n + parts.routes[id].length, 0)
+    const total = parts.order.reduce((n, id) => n + parts.routes[id].length, 0)
     let left = drawn * total
-    for (const id of ORDER) {
+    for (const id of parts.order) {
       const { geometry, ink, length } = parts.routes[id]
       geometry.setDrawRange(0, Math.floor(Math.max(0, Math.min(length, left)) / 3) * 3)
       left -= length

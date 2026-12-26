@@ -17,17 +17,25 @@ export const OFFENSE = {
 export type Id = keyof typeof OFFENSE
 export const IDS = Object.keys(OFFENSE) as Id[]
 
-const BLOCK = 'Keep your defender away from the quarterback.'
-/** The line each player's view shows first in Dagger, before his job starts to matter (1.0 s at the earliest). */
+/** The line each player's view shows first in Dagger: his job, for at least the first second after the snap. */
 export const JOBS: Record<Id, string> = {
-  QB: 'Drop back and throw as X makes his cut.',
-  RB: 'Check for a blitz, then run to the right sideline.',
+  QB: 'Drop back and throw to X just before he cuts inside.',
+  RB: 'Watch for a rusher for one second, then run wide right.',
   X: 'Run 15 yards, then cut inside.',
   H: 'Sprint straight up the field.',
-  Y: 'Run a short route across to the left.',
-  Z: 'Run deep down the right side.',
-  LT: BLOCK, LG: BLOCK, C: BLOCK, RG: BLOCK, RT: BLOCK,
+  Y: 'Cross to the left about five yards downfield.',
+  Z: 'Run straight down the right side.',
+  LT: 'Step back and keep the leftmost rusher outside.',
+  LG: 'Step back and block the defender to your right.',
+  C: 'Snap the ball and help the left guard.',
+  RG: 'Step back and stop the defender in front of you.',
+  RT: 'Step back and keep the rightmost rusher outside.',
 }
+/** The line that replaces the job once it matters, for the players the tests check. */
+export const WHYS = {
+  H: 'You draw the deep defender away from X.',
+  X: 'H draws the deep defender away from your path.',
+} as const
 /** A moment when every player still shows his job rather than why it matters. */
 export const EARLY = 0.3
 

@@ -6,6 +6,7 @@ import { Players } from './Players'
 
 export function Scene() {
   const flat = useStore((s) => s.view === 'page')
+  const name = useStore((s) => s.play.name)
   return (
     <Canvas
       flat
@@ -13,7 +14,7 @@ export function Scene() {
       frameloop="demand"
       camera={{ fov: 28, near: 0.5, far: 900 }}
       role="img"
-      aria-label={flat ? "A page from a coach's notebook showing the play Dagger. Pick a player to see his job." : 'The play in 3D.'}
+      aria-label={flat ? `A page from a coach's notebook showing the play ${name}. Pick a player to see his job.` : 'The play in 3D.'}
     >
       <Director />
       <Notebook />

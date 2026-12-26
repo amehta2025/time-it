@@ -11,7 +11,21 @@ export interface Problem {
 
 type Result = { ok: true; play: Play } | { ok: false; problems: Problem[] }
 type Path = Problem['where']
+/**
+ * Migration steps, keyed by the version each one upgrades from: the step at `v` turns a version `v` play into
+ * version `v + 1`. Version 1 is the first format, so there are none yet.
+ */
 const migrations = new Map<number, (input: unknown) => unknown>()
+
+/**
+ * For tests only: adds a synthetic step that upgrades version `from`, and returns a function that removes it.
+ * Not exported from the engine's index; app code never registers migrations this way.
+ */
+export function registerMigrationForTest(from: number, step: (input: unknown) => unknown): () => void {
+  if (migrations.has(from)) throw new Error(`A migration from version ${from} is already registered.`)
+  migrations.set(from, step)
+  return () => migrations.delete(from)
+}
 
 function error(code: string, where: Path, message: string, player?: Partial<Player>): Problem {
   return {
