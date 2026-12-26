@@ -92,13 +92,22 @@ export function setBallEvents(play: Play, events: BallEvent[] | null): Play {
 }
 
 /**
- * Where player `id` is when the run at `index` of `draft` begins, from the engine, so that an earlier follow, block,
- * guard or wait is accounted for. `null` if the engine cannot say, for example because `draft` is not a valid play.
+ * Where player `id` is when the run at `index` of `draft` begins. `null` if the engine cannot say, for example
+ * because `draft` is not a valid play.
+ *
+ * - If the run carries straight on from an earlier run, with no gap between them, it is the last point of that run
+ *   as drawn. The user drew on from the end of the line they drew; how the engine rounds the corner is its own detail.
+ * - Otherwise it is where the engine has him when the run begins, so an earlier follow, block, guard or wait counts.
+ *
+ * Exported for its tests only; the editor's own index does not export it.
  */
-function origin(draft: Play, id: string, index: number): Vec | null {
+export function origin(draft: Play, id: string, index: number): Vec | null {
   if (!parsePlay(draft).ok) return null
-  const begin = eventsOf(draft).actions[id]?.[index]?.begin
+  const steps = eventsOf(draft).actions[id]
+  const begin = steps?.[index]?.begin
   if (begin === undefined || !Number.isFinite(begin)) return null
+  const before = draft.players.find(p => p.id === id)?.actions?.[index - 1]
+  if (before?.do === 'run' && steps[index - 1]?.end === begin) return before.path[before.path.length - 1]
   const here = stateAt(draft, begin)[id]
   return here ? { x: here.x, y: here.y } : null
 }
@@ -143,7 +152,7 @@ export function drawRun(play: Play, id: string, stroke: Stroke, index?: number):
   }
 
   // When the run begins does not depend on its path, so a stand-in path finds where he is then.
-  const from = origin(withRun([player.start]), id, at)
+  const from = origin(withRun([{ x: player.start.x, y: player.start.y }]), id, at)
   const read = readStroke(stroke, { at: from ?? apart(stroke), team: player.team })
   if (!read) return null
   const next = withRun(read.path)

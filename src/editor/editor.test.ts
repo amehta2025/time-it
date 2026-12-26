@@ -4,6 +4,7 @@ import {
   addAction, addPlayer, applyFormation, changeAction, commit, drawRun, historyOf, EditError, moveAction, movePlayer, relabelPlayer,
   removeAction, removePlayer, renamePlay, setActions, setBallEvents, setJob, setPath, setRole, setWhy,
 } from '.'
+import { origin } from './actions'
 
 /** Freezes every object in `value`, so any change to it throws. */
 function frozen<T>(value: T): T {
@@ -315,6 +316,46 @@ describe('drawRun', () => {
       const joined = near?.ok ? near.play.players[0].actions!.at(-1)! : null
       expect(joined?.do === 'run' && joined.path).toEqual([{ x: there.x, y: there.y + 10 }])
     })
+  })
+
+  it('attaches for a player with a facing, both at once and after a timed action', () => {
+    // The second review: a stand-in run copied his facing into a path point, which failed parsePlay and skipped this.
+    const play: Play = frozen({ version: 1, id: 'facing', name: 'Facing', players: [
+      { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0, facing: 0.5 }, actions: [] },
+      { id: 'H', team: 'offense', label: 'H', role: 'WR', start: { x: 10, y: 0 }, actions: [] },
+    ] })
+    const now = drawRun(play, 'X', { points: [[1, 0, 0], [1, 10, 1]] })
+    expect(now?.ok && now.play.players[0].actions).toEqual([{ do: 'run', path: [{ x: 1, y: 10 }], stroke: { points: [[1, 0, 0], [1, 10, 1]] } }])
+
+    const timed = frozen(setActions(play, 'X', [{ do: 'follow', target: 'H', for: 2 }]))
+    const there = stateAt(timed, eventsOf(timed).actions.X[0].end).X
+    const later = drawRun(timed, 'X', { points: [[there.x, there.y, 0], [there.x, there.y + 10, 1]] })
+    const run = later?.ok ? later.play.players[0].actions![1] : null
+    expect(run?.do === 'run' && run.path).toEqual([{ x: there.x, y: there.y + 10 }])
+  })
+
+  it('draws on from the end of an earlier run as drawn, when the new run carries straight on from it', () => {
+    // The second review's ruling: X runs to (0, 10). Drawn from 1.4 yards off that end, it attaches to the end;
+    // drawn from 1.6 yards off, beyond ATTACH_REACH of 1.5, it keeps its drawn start.
+    const play: Play = frozen({ version: 1, id: 'join', name: 'Join', players: [
+      { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0 }, actions: [{ do: 'run', path: [{ x: 0, y: 10 }] }] },
+    ] })
+    const near = drawRun(play, 'X', { points: [[-1.4, 10, 0], [10, 10, 1]] })
+    const attached = near?.ok ? near.play.players[0].actions![1] : null
+    expect(attached?.do === 'run' && attached.path).toEqual([{ x: 10, y: 10 }])
+    const far = drawRun(play, 'X', { points: [[1.6, 10, 0], [10, 10, 1]] })
+    const kept = far?.ok ? far.play.players[0].actions![1] : null
+    expect(kept?.do === 'run' && kept.path).toEqual([{ x: 1.6, y: 10 }, { x: 10, y: 10 }])
+
+    // The rule itself. Where the next run turns a corner, the engine rounds it and has him short of (0, 10) when
+    // the next run begins; the origin is still the end as drawn. With a gap before it, he has stopped there anyway.
+    const corner = frozen(addAction(play, 'X', { do: 'run', path: [{ x: 10, y: 10 }] }))
+    const rounded = stateAt(corner, eventsOf(corner).actions.X[1].begin).X
+    expect(Math.hypot(rounded.x - 0, rounded.y - 10)).toBeGreaterThan(0.05)
+    expect(origin(corner, 'X', 1)).toEqual({ x: 0, y: 10 })
+    const late = frozen(changeAction(corner, 'X', 1, { do: 'run', at: 5, path: [{ x: 10, y: 10 }] }))
+    const stopped = stateAt(late, 5).X
+    expect(origin(late, 'X', 1)).toEqual({ x: stopped.x, y: stopped.y })
   })
 
   it('returns the same play for a run drawn again exactly, so nothing is added to undo', () => {
