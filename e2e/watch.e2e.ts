@@ -63,11 +63,19 @@ test.describe('Watch', () => {
 
   test('a keyboard can pick a player from the page', async ({ page }) => {
     await open(page)
+    // The row is one stop for Tab, starting at the first player. The arrow keys, Home and End move along it.
     await page.keyboard.press('Tab')
-    await expect(pick(page, 'QB')).toBeFocused()
-    await expect(pick(page, 'QB')).toBeInViewport()
+    await expect(pick(page, 'X')).toBeFocused()
+    await expect(pick(page, 'X')).toBeInViewport()
+    await page.keyboard.press('End')
+    const last = page.getByRole('group', { name: 'Players' }).getByRole('button', { name: 'Free safety' })
+    await expect(last).toBeFocused()
+    await expect(last).toBeInViewport()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowRight')
+    await expect(pick(page, 'H')).toBeFocused()
     await page.keyboard.press('Enter')
-    await expectPlayer(page, 'QB')
+    await expectPlayer(page, 'H')
   })
 
   test('plays, pauses and scrubs', async ({ page }, info) => {
@@ -102,9 +110,10 @@ test.describe('Watch', () => {
     await settled(page)
     expect(await time(page), 'time stays where the drag left it').toBe(dragged)
 
-    // Played to the end at full speed, the clock stops by itself.
+    // Played to the end at full speed, the clock stops by itself. Start a second and a half before the end, whatever
+    // the play's length: software WebGL runs slower than real time.
     await press(page.getByRole('button', { name: 'Half speed' }), info)
-    await stopAt(page, 4, info)
+    await stopAt(page, Math.floor((end - 1.5) * 100) / 100, info)
     await press(play, info)
     await expect(play).toBeVisible()
     // The timeline moves in steps of a hundredth of a second, so the last step is within 0.01 of the end.
