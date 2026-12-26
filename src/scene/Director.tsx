@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { type PerspectiveCamera, Vector3 } from 'three'
-import { PLAYER_IDS, stateAt } from '../engine/legacy'
+import { stateAt } from '../engine'
 import { PANEL_HEIGHT, useStore } from '../store'
 import { FOCUS_FIRST, pagePose, place, playerPose, sidelinePose, type Pose } from './cameras'
 import { mist } from './ink'
@@ -51,14 +51,14 @@ export function Director() {
 
   useEffect(() => useStore.subscribe(() => invalidate()), [invalidate])
 
-  // Tapping picks the closest offensive player on screen, which is easier than hitting a small circle.
+  // Tapping picks the closest player on screen, which is easier than hitting a small circle.
   useEffect(() => {
     let down: { x: number; y: number } | null = null
     const spots = () => {
       const { play, t } = useStore.getState()
       const everyone = stateAt(play, t)
       const box = canvas.getBoundingClientRect()
-      return PLAYER_IDS.map((id) => {
+      return play.players.map(({ id }) => {
         const p = new Vector3(everyone[id].x, live.rise, -everyone[id].y).project(camera)
         return { id, x: box.left + ((p.x + 1) / 2) * box.width, y: box.top + ((1 - p.y) / 2) * box.height, ahead: p.z < 1 }
       })

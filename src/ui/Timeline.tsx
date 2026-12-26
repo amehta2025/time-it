@@ -1,6 +1,18 @@
-import { eventsOf, momentOf } from '../engine/legacy'
+import { eventsOf, momentOf, type Play } from '../engine'
 import { useStore } from '../store'
 import { Button, Scrubber } from './kit'
+
+const BALL_WORDS = { handoff: 'Handoff', throw: 'Throw' } as const
+
+/** Labelled marks for what the ball does after the snap: each handoff and throw, and the catch after a throw. */
+function ballMarks(play: Play) {
+  return eventsOf(play).ball.flatMap((row) => {
+    if (!row.valid || row.type === 'snap') return []
+    const marks: { at: number; text: string }[] = [{ at: row.at, text: BALL_WORDS[row.type] }]
+    if (row.type === 'throw') marks.push({ at: row.arrives, text: 'Catch' })
+    return marks
+  })
+}
 
 /** Drag to any moment of the play. The red tick is when the selected player's job matters most. */
 export function Timeline() {
@@ -10,7 +22,7 @@ export function Timeline() {
   const running = useStore((s) => s.clock !== 'stopped')
   const speed = useStore((s) => s.speed)
   const { seek, togglePlay, toggleSpeed } = useStore.getState()
-  const { throw: thrown, catch: caught, end } = eventsOf(play)
+  const { end } = eventsOf(play)
 
   return (
     <div className="timeline">
@@ -27,8 +39,7 @@ export function Timeline() {
         valueText={`${t.toFixed(1)} seconds`}
         marks={[
           { at: 0, text: 'Start' },
-          { at: thrown, text: 'Throw' },
-          { at: caught, text: 'Catch' },
+          ...ballMarks(play),
           { at: momentOf(play, selected), strong: true },
         ]}
         onScrub={seek}

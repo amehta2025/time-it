@@ -29,7 +29,7 @@ export function Scrubber({ label, value, max, step, valueText, marks, onScrub }:
         <path d="M0 4.3C31 3.2 66 4.9 104 4.1s78-1.2 112 .1 58 .7 84-.4" />
       </svg>
       {marks.map((mark, i) => (
-        <span key={mark.text ?? `mark ${i}`} className={mark.strong ? 'kit-mark kit-strong' : 'kit-mark'} style={{ left: `${(mark.at / max) * 100}%` }}>
+        <span key={i} className={mark.strong ? 'kit-mark kit-strong' : 'kit-mark'} style={{ left: `${(mark.at / max) * 100}%` }}>
           {mark.text}
         </span>
       ))}
