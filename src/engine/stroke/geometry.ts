@@ -31,7 +31,10 @@ export function toLine(p: Vec, line: readonly Vec[]): number {
   return best
 }
 
-/** Rounding in the checks below is far smaller than this, so accepting only within `tolerance - MARGIN` is safe. */
+/**
+ * The tolerance is inclusive: a path exactly `tolerance` away fits. The checks below accept up to `tolerance + MARGIN`
+ * so that rounding, which is far smaller than this, never rejects an exact fit.
+ */
 const MARGIN = 1e-9
 
 /** Drops repeated points, from a finger resting still. They add nothing to a line. */
@@ -51,7 +54,7 @@ export function distinct(points: readonly Vec[]): Vec[] {
  * fails.
  */
 export function follows(a: Vec, b: Vec, line: readonly Vec[], first: number, last: number, tolerance: number): boolean {
-  const reach = tolerance - MARGIN
+  const reach = tolerance + MARGIN
   const dx = b.x - a.x, dy = b.y - a.y
   const span = dx * dx + dy * dy
   let walked = 0
@@ -151,6 +154,10 @@ const BROADEST = [...WINDOWS].reverse()
  * within a few places either side, pulled to within `tolerance` of the drawn point if it is farther. That is what
  * lets a line run down the middle of a dense back-and-forth stroke. Every segment is checked, and reaching the next
  * drawn point always passes, so this always finishes.
+ *
+ * A known limit: greedy is not optimal. On a long, dense, contrived stroke it can need more points than the fewest
+ * that would fit (one seeded 1,971-sample case gives 214 where 199 would do). The path is still within the tolerance,
+ * and an overlong path is never cut: `parsePlay` names the player. Real strokes are far shorter; T19 measures them.
  */
 export function reach(points: readonly Vec[], tolerance: number): Vec[] {
   const line = distinct(points)
@@ -169,9 +176,9 @@ export function reach(points: readonly Vec[], tolerance: number): Vec[] {
     if (from < 0 || to >= n) return line[k]
     const edges = { x: (line[from].x + line[to].x) / 2, y: (line[from].y + line[to].y) / 2 }
     const mean = { x: (sumX[to + 1] - sumX[from] - edges.x) / (2 * w), y: (sumY[to + 1] - sumY[from] - edges.y) / (2 * w) }
-    const d = distance(mean, line[k]), most = tolerance - 1e-6
-    if (d <= most) return mean
-    return { x: line[k].x + ((mean.x - line[k].x) * most) / d, y: line[k].y + ((mean.y - line[k].y) * most) / d }
+    const d = distance(mean, line[k])
+    if (d <= tolerance) return mean
+    return { x: line[k].x + ((mean.x - line[k].x) * tolerance) / d, y: line[k].y + ((mean.y - line[k].y) * tolerance) / d }
   }
 
   // The middle comes first, narrowest window first: ending on the drawn point of a back-and-forth stroke leaves

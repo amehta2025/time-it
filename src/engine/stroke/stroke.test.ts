@@ -3,7 +3,7 @@ import {
   BODIES, eventsOf, parsePlay, readStroke, setDepth, stateAt, STROKE_TOLERANCE, suggested,
   type Play, type Route, type RouteName, type Stroke, type Team, type Vec,
 } from '..'
-import { lengthOf, toLine } from './geometry'
+import { follows, lengthOf, toLine } from './geometry'
 
 // Every stroke in this file is SYNTHETIC: drawn by code along a template, with seeded finger wobble.
 // None of them were drawn by a person. T19 measures readStroke on real strokes.
@@ -89,8 +89,10 @@ const from = (s: Span, low: number): Span => (s && Math.max(s[0], low) <= s[1] ?
  * the exact decision of Alt and Godau (1995): which parts of the free space, the pairs of points within `eps`, can be
  * reached from the two starts by moving forward on both lines. The free space in each pair of segments is convex,
  * so it is enough to track the reachable part of each cell's edges.
+ *
+ * The tolerance is inclusive, so by default it allows a nanoyard for rounding: a path exactly 0.5 yards away fits.
  */
-function frechetWithin(a: Vec[], b: Vec[], eps = STROKE_TOLERANCE): boolean {
+function frechetWithin(a: Vec[], b: Vec[], eps = STROKE_TOLERANCE + 1e-9): boolean {
   const [n, m] = [a.length - 1, b.length - 1]
   const close = (u: Vec, v: Vec) => Math.hypot(u.x - v.x, u.y - v.y) <= eps
   if (!close(a[0], b[0]) || !close(a[n], b[m])) return false
@@ -302,6 +304,31 @@ describe('readStroke (synthetic strokes)', () => {
     const { path } = read({ points }, at)
     expect(path.length).toBeLessThanOrEqual(witness.length - 1)
     expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
+    // And with the player at the stroke's own first point, (-0.499, 0): a short step into the middle, then up it.
+    const first = p(-0.499, 0)
+    const own = read({ points }, first)
+    expect(own.path.length).toBeLessThanOrEqual(3)
+    expect(parsePlay(onePlayer(first, own.path)).ok).toBe(true)
+  })
+
+  it('counts a path exactly at the tolerance as within it', () => {
+    // The third review's cases. The tolerance is inclusive: exactly 0.5 yards fits, and 0.5 + 0.000001 does not.
+    const line = [p(0, 0), p(STROKE_TOLERANCE, 1), p(0, 2)]
+    expect(follows(p(0, 0), p(0, 2), line, 0, 2, STROKE_TOLERANCE)).toBe(true)
+    const past = [p(0, 0), p(STROKE_TOLERANCE + 1e-6, 1), p(0, 2)]
+    expect(follows(p(0, 0), p(0, 2), past, 0, 2, STROKE_TOLERANCE)).toBe(false)
+
+    // 300 samples swinging exactly ±0.5 yards: a line straight up the middle fits, at exactly the tolerance.
+    const points: [number, number, number][] = Array.from({ length: 300 }, (_, i) => [i % 2 ? 0.5 : -0.5, i / 8, i / 100])
+    const at = p(0, 0)
+    const witness = [at, p(0, 37.375), p(0.5, 37.375)]
+    expect(frechetWithin([at, ...points.slice(1).map(([x, y]) => p(x, y))], witness)).toBe(true)
+    const { path } = read({ points }, at)
+    expect(path.length).toBeLessThanOrEqual(witness.length - 1)
+    expect(parsePlay(onePlayer(at, path)).ok).toBe(true)
+    // Just past the tolerance, the same line no longer fits.
+    const wider = points.map(([x, y]): Vec => p(x * (1 + 1e-5), y))
+    expect(frechetWithin([at, ...wider.slice(1)], witness)).toBe(false)
   })
 
   it('fits an irregular back-and-forth stroke in 200 points', () => {
