@@ -7,7 +7,7 @@ export const dagger: Play = {
     ...passProtection(),
     QB: {
       job: 'Drop back and throw to X just before he cuts inside.',
-      why: 'The ball needs time to reach the space behind the linebackers.',
+      why: 'The ball needs time to reach the space behind the short defenders.',
       actions: [{ do: 'run', backpedal: true, path: [{ x: 0, y: -9.05 }] }],
     },
     X: {
@@ -23,13 +23,13 @@ export const dagger: Play = {
     },
     Y: {
       job: 'Cross to the left about five yards downfield.',
-      why: 'The linebackers have to choose between you and X behind them.',
+      why: 'The short defenders have to choose between you and X behind them.',
       actions: [{ do: 'run', route: { name: 'drag', depth: 5 },
         path: [{ x: 5.6, y: 3.4 }, { x: 0.8, y: 4.4 }, { x: -18, y: 5 }] }],
     },
     Z: {
       job: 'Run straight down the right side.',
-      why: 'You keep the far cornerback away from the middle.',
+      why: 'You keep the far defender away from the middle.',
       actions: [{ do: 'run', route: { name: 'go' }, path: [{ x: 18.5, y: 34 }] }],
     },
     RB: {
@@ -41,8 +41,8 @@ export const dagger: Play = {
   }, {
     ...fourManRush(),
     // Cover 3 splits the deep field into thirds above four short zones.
-    LCB: [{ do: 'guard', area: { x: [-26.67, -9], y: [12, 30] } }],
-    FS: [{ do: 'guard', area: { x: [-9, 9], y: [12, 30] }, for: 4 }, { do: 'follow', target: 'X', offset: { x: 2, y: 3 } }],
+    LCB: [{ do: 'guard', area: { x: [-26.67, -13], y: [12, 30] } }],
+    FS: [{ do: 'guard', area: { x: [-13, 9], y: [12, 30] }, for: 4 }, { do: 'follow', target: 'X', offset: { x: 2, y: 3 } }],
     RCB: [{ do: 'guard', area: { x: [9, 26.67], y: [12, 30] }, for: 1.8 }, { do: 'follow', target: 'Z', offset: { x: 2.5, y: 3 } }],
     NB: [{ do: 'guard', area: { x: [-26.67, -9], y: [3, 12] }, for: 3.5 }, { do: 'follow', target: 'Y', offset: { x: -1, y: 2.5 } }],
     WLB: [{ do: 'guard', area: { x: [-9, 0], y: [3, 12] } }],

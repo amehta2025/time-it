@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ballAt, checkPlay, CONTACT_GAP, eventsOf, HANDOFF_REACH, parsePlay, stateAt, type Play } from '../../engine'
+import { ballAt, checkPlay, CONTACT_GAP, eventsOf, HANDOFF_REACH, parsePlay, stateAt, suggested, type Play } from '../../engine'
 import { gunDoubles, nickel } from '../formations'
 import { counter } from './counter'
 import { dagger } from './dagger'
@@ -14,6 +14,11 @@ function read(example: Play) {
 it.each([dagger, mesh, counter])('$name has two complete teams and a clean simulation', example => {
   const play = read(example)
   expect(checkPlay(play)).toEqual([])
+  expect(suggested(play)).toEqual([])
+  const starts = stateAt(play, 0)
+  for (const id of ['LE', 'LDT', 'WLB', 'NB', 'LCB']) expect(starts[id].x).toBeLessThan(0)
+  for (const id of ['RE', 'RDT', 'MLB', 'SS', 'RCB']) expect(starts[id].x).toBeGreaterThan(0)
+  expect(starts.FS.x).toBe(0)
   for (const formation of [gunDoubles, nickel]) {
     const team = play.players.filter(p => p.team === formation.team)
     expect(team).toHaveLength(11)
@@ -36,9 +41,9 @@ it.each([dagger, mesh, counter])('$name has two complete teams and a clean simul
 })
 
 it.each([
-  { example: dagger, to: 'X', at: 2.2904721820641116 },
-  { example: mesh, to: 'Z', at: 1.5375883180134071 },
-])('$example.name preserves the legacy throw to $to and completes it in stride', ({ example, to, at }) => {
+  { example: dagger, to: 'X', at: 2.2904721820641116, min: 3, max: 6 },
+  { example: mesh, to: 'Z', at: 1.5375883180134071, min: 1, max: 3 },
+])('$example.name preserves the legacy throw to $to and completes it in stride', ({ example, to, at, min, max }) => {
   const play = read(example)
   const { ball, end } = eventsOf(play)
   expect(ball[1]).toMatchObject({ type: 'throw', at, to })
@@ -47,7 +52,12 @@ it.each([
   expect(ballAt(play, (at + arrives) / 2).holder).toBeNull()
   expect(ballAt(play, arrives).holder).toBe(to)
   expect(ballAt(play, end).holder).toBe(to)
-  const receiver = stateAt(play, arrives)[to]
+  const catchFrame = stateAt(play, arrives)
+  const receiver = catchFrame[to]
+  const separation = Math.min(...play.players.filter(p => p.team === 'defense').map(({ id }) =>
+    Math.hypot(catchFrame[id].x - receiver.x, catchFrame[id].y - receiver.y)))
+  expect(separation).toBeGreaterThanOrEqual(min)
+  expect(separation).toBeLessThanOrEqual(max)
   expect(receiver.speed).toBeGreaterThan(0)
   expect(receiver.x).toBeGreaterThan(to === 'X' ? -20 : 18.5)
   expect(receiver.y).toBeGreaterThan(to === 'X' ? 14 : 18)
@@ -64,8 +74,27 @@ it('Dagger sends four rushers under three deep thirds and four underneath zones'
   })
   const bands = (deep: boolean) => zones.filter(area => (area.y[0] >= 12) === deep)
     .map(area => area.x).sort((a, b) => a[0] - b[0])
-  expect(bands(true)).toEqual([[-26.67, -9], [-9, 9], [9, 26.67]])
+  expect(bands(true)).toEqual([[-26.67, -13], [-13, 9], [9, 26.67]])
   expect(bands(false)).toEqual([[-26.67, -9], [-9, 0], [0, 9], [9, 26.67]])
+})
+
+it('Dagger draws the middle safety toward H as H enters the deep zone', () => {
+  const play = read(dagger)
+  const before = stateAt(play, 2)
+  const { FS, H } = stateAt(play, eventsOf(play).ball[1].arrives)
+  expect(before.H.y).toBeLessThan(12)
+  expect(H.y).toBeGreaterThan(12)
+  expect(FS.x).toBeLessThan(before.FS.x - 3)
+  expect(Math.abs(FS.x - H.x)).toBeLessThan(6)
+})
+
+it('Mesh keeps both outside defenders ahead of their receivers on the initial sprint', () => {
+  const play = read(mesh)
+  for (const time of [1, 1.5, 2]) {
+    const { LCB, RCB, X, Z } = stateAt(play, time)
+    expect(LCB.y).toBeGreaterThan(X.y)
+    expect(RCB.y).toBeGreaterThan(Z.y)
+  }
 })
 
 it('Mesh crosses H and Y at different depths', () => {
@@ -79,21 +108,30 @@ it('Mesh crosses H and Y at different depths', () => {
   expect(after.H.x).toBeGreaterThan(after.Y.x)
 })
 
-it('Counter hands off after a step left, then runs right between two pulling blockers', () => {
+it('Counter hands off after a step left, then runs right as both pullers block', () => {
   const play = read(counter)
   const { ball, end } = eventsOf(play)
-  expect(ball[1]).toMatchObject({ type: 'handoff', at: 1.1, to: 'RB' })
+  expect(ball[1]).toMatchObject({ type: 'handoff', at: 0.8, to: 'RB' })
   const { at } = ball[1]
   const { QB, RB } = stateAt(play, at)
   expect(RB.x).toBeLessThan(stateAt(play, 0).RB.x)
   expect(Math.hypot(QB.x - RB.x, QB.y - RB.y)).toBeLessThanOrEqual(HANDOFF_REACH)
   expect(ballAt(play, at - 0.01).holder).toBe('QB')
   expect(ballAt(play, at).holder).toBe('RB')
-  const lane = stateAt(play, 5.2)
-  expect(lane.LT.engaged).toBe('MLB')
-  expect(lane.LG.engaged).toBe('RE')
-  expect(lane.LT.x).toBeGreaterThan(0)
-  expect(lane.RB.x).toBeGreaterThan(lane.LT.x)
-  expect(lane.RB.x).toBeLessThan(lane.LG.x)
+  for (const { id, role } of play.players) {
+    if (role === 'DL' || role === 'LB') {
+      const [first] = eventsOf(play).actions[id]
+      expect(first.begin).toBeGreaterThanOrEqual(0.2)
+      expect(first.begin).toBeLessThanOrEqual(0.5)
+    }
+  }
+  const crossing = stateAt(play, 2.5)
+  expect(crossing.RB.y).toBeGreaterThan(0)
+  expect(crossing.RB.x).toBeGreaterThan(crossing.RE.x)
+  const { LT, LG } = stateAt(play, 2.8)
+  expect(LT.engaged).toBe('WLB')
+  expect(LG.engaged).toBe('RE')
+  expect(LT.x).toBeGreaterThan(0)
+  expect(LG.x).toBeGreaterThan(LT.x)
   expect(ballAt(play, end)).toMatchObject({ holder: 'RB', x: 9, y: 15 })
 })
