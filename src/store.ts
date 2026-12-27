@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import {
   addPlayer, applyFormation, changeAction, commit, drawRun, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer,
-  removeAction, removePlayer, runOrigin, setJob, setWhy, undo, undoLabel, type History,
+  removeAction, removePlayer, renamePlay, runOrigin, setJob, setWhy, undo, undoLabel, type History,
 } from './editor'
 import {
   ALWAYS_REACH, checkPlay, eventsOf, parsePlay, type Action, type Play, type Problem, type Route, type Stroke, type Team, type Vec,
@@ -106,6 +106,7 @@ export interface State {
   seek: (t: number) => void
   /** Moves the clock forward by a slice of real time. */
   tick: (seconds: number) => void
+  rename: (name: string) => void
   opened: number
   /** Opens `play` with a fresh history, on the page in Watch mode. */
   open: (play: Play) => void
@@ -328,6 +329,9 @@ export const useStore = create<State>()((set, get) => {
         if (t > 0) return { t }
         return s.view === 'page' ? { t: 0, clock: 'stopped' } : { t: BEFORE_SNAP, clock: 'playing' }
       }),
+    rename: (name) => {
+      change(current => ({ play: renamePlay(current, name), label: 'Rename play' }))
+    },
     opened: 0,
     open: (next) => set({
       opened: get().opened + 1,
