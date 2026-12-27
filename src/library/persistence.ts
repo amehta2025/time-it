@@ -1,7 +1,7 @@
 import { parsePlay, type Play } from '../engine'
 
-const CURRENT = 'time-it:current'
-const PREFIX = 'time-it:play:'
+export const CURRENT = 'time-it:current'
+export const PREFIX = 'time-it:play:'
 const DAMAGED = 'time-it:damaged'
 const KEPT = 'Your last play could not be opened, so it was kept on this device.'
 const BLOCKED = "Plays can't be saved on this device right now."
@@ -15,6 +15,10 @@ function read(storage: StorageAccess): Restore {
   const json = key.startsWith(PREFIX) ? storage.getItem(key) : null
   if (json === null) return { problems: ['The last saved play could not be found.'] }
 
+  return decodeRecord(key, json)
+}
+
+export function decodeRecord(key: string, json: string): Restore {
   try {
     const result = parsePlay(JSON.parse(json))
     if (!result.ok) return { damaged: key, problems: [KEPT, ...result.problems.map(p => p.message)] }
@@ -26,7 +30,7 @@ function read(storage: StorageAccess): Restore {
 
 // Use the first intact recovery list. Never repair a damaged list in place.
 // A new list doubles as the marker that we already reported the damage.
-function protectedKeys(storage: StorageAccess, damaged?: string, notices?: string[]) {
+export function protectedKeys(storage: StorageAccess, damaged?: string, notices?: string[]) {
   for (let i = 0; ; i++) {
     const key = i ? DAMAGED + ':' + i : DAMAGED
     const raw = storage.getItem(key)
@@ -46,17 +50,30 @@ function protectedKeys(storage: StorageAccess, damaged?: string, notices?: strin
   }
 }
 
+// Dates are separate so that the saved bytes remain a versioned play.
+// A full disk must never prevent publication of an otherwise successful save.
+export const dateKey = (key: string) => 'time-it:updated:' + key
+export function markEdited(storage: StorageAccess, key: string) {
+  try {
+    storage.setItem(dateKey(key), String(Date.now()))
+  } catch {
+    // Older records and saves without room for a date sort after dated ones.
+  }
+}
+
 /** Startup can index a damaged play, but never writes a play or changes the current pointer. */
 export function autosave(access: () => StorageAccess = () => window.localStorage) {
   let restored: Restore
+  let readable = false
   try {
     restored = read(access())
+    readable = true
   } catch {
     restored = { problems: [BLOCKED] }
   }
   let { record, damaged } = restored
   let index = DAMAGED
-  if (restored.play || damaged || !restored.problems.length) {
+  if (readable) {
     try {
       index = protectedKeys(access(), damaged, restored.problems).key
       // The unreadable list might have protected this key.
@@ -71,7 +88,7 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
   // the currently loaded record can occur without a pointer change.
   function watch(notify: () => void) {
     function changed(event: StorageEvent) {
-      if (event.key === CURRENT || event.key === record?.key) notify()
+      if (record && (event.key === record.key || event.key === null) && event.newValue !== record.json) notify()
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
@@ -103,11 +120,29 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
       record = { key, json, id: play.id }
       // Publish only after the play is safely stored. Keep its key for retries on quota failure.
       if (key !== current) storage.setItem(CURRENT, key)
+      markEdited(storage, key)
       return null
     } catch {
       return 'Could not save your changes. Check browser storage before leaving this page.'
     }
   }
 
-  return { play: restored.play, problems: restored.problems, save, watch }
+  function select(key: string, json: string) {
+    const storage = access()
+    const next = decodeRecord(key, json)
+    if (!key.startsWith(PREFIX) || !next.record || !next.play || storage.getItem(key) !== json) {
+      throw new Error('The saved play changed.')
+    }
+    // A longer key may not fit at quota. The record is already safe on disk.
+    // Bind edits to it now and retry the pointer with the next successful save.
+    record = next.record
+    try {
+      storage.setItem(CURRENT, key)
+      return { play: next.play, remembered: true }
+    } catch {
+      return { play: next.play, remembered: false }
+    }
+  }
+
+  return { play: restored.play, problems: restored.problems, save, watch, select, active: () => record?.key, detach: () => { record = undefined } }
 }

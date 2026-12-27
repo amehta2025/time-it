@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { Play } from '../engine'
 import { counter } from '../plays/v1/counter'
 import { dagger } from '../plays/v1/dagger'
@@ -109,4 +109,11 @@ it('offers a file for a valid play with too much path data for a link', async ()
   }))
   expect(value(await importFile(value(exportFile(detailed))))).toEqual(detailed)
   expect(await encodeLink(detailed, base)).toMatchObject({ ok: false, problems: [expect.stringMatching(/file/)] })
+})
+
+it('rejects oversized files before opening the stream', async () => {
+  const file = new File([new Uint8Array(256 * 1024 + 1)], 'large.json')
+  const stream = vi.spyOn(file, 'stream').mockImplementation(() => { throw new Error('Unexpected read') })
+  expect(await importFile(file)).toEqual({ ok: false, problems: ['This play is larger than the 256 KB limit.'] })
+  expect(stream).not.toHaveBeenCalled()
 })
