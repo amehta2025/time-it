@@ -568,6 +568,36 @@ describe('the ball', () => {
     expect(s().history.past).toHaveLength(1)
   })
 
+  it('adds a handoff before a later throw, in time order, at the time the user chose', () => {
+    s().draw()
+    s().showBall(true)
+    // By default it comes after the throw is caught, when someone has the ball again.
+    s().startAdding('handoff')
+    const throwRow = eventsOf(s().play).ball[1]
+    expect(s().adding!.at).toBeGreaterThan(throwRow.arrives)
+    s().timeAdding(0.8)
+    s().tapPlayer('RB')
+    expect(events()).toEqual([{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 0.8 }, { type: 'throw', to: 'X', at: throwRow.at }])
+    expect(s()).toMatchObject({ undoing: "Add QB's handoff to RB", event: 1, adding: null })
+    expect(s().history.past).toHaveLength(1)
+  })
+
+  it('a tap on the paper while choosing who gets the ball only stops choosing, and stays in the ball panel', () => {
+    s().draw()
+    s().showBall(true)
+    s().startAdding('throw')
+    s().tapPaper({ x: -20, y: 30 })
+    expect(s()).toMatchObject({ ballOpen: true, adding: null, addAt: null, chosen: null })
+    s().openEvent(1)
+    s().tapPaper({ x: -20, y: 30 })
+    expect(s()).toMatchObject({ ballOpen: true, event: null, addAt: null })
+    expect(s().history.past).toHaveLength(0)
+    // Outside the ball panel, the same tap offers to add a player there, as before.
+    s().showBall(false)
+    s().tapPaper({ x: -20, y: 30 })
+    expect(s().addAt).toEqual({ x: -20, y: 30 })
+  })
+
   it('keeps an event with a problem, and says what is wrong on that event', () => {
     s().open(dive)
     // The handoff is too early: they are too far apart. The engine skips it; the play keeps it.

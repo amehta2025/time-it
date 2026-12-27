@@ -174,8 +174,13 @@ nav.mode {
   padding-top: 10px;
 }
 
-.player-sentence .kit-field {
-  flex: 1;
+/*
+ * Job and why take the whole width beside their word, and are as tall as their text: no flex size of their own, which
+ * would set their height, and not the narrow width of a number field.
+ */
+.player-field.player-sentence .kit-field {
+  flex: none;
+  width: 100%;
   min-width: 0;
   font-size: 18px;
   text-align: left;

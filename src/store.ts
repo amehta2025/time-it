@@ -99,7 +99,7 @@ export interface State {
    * In the ball's panel, a handoff or throw being added: it waits for the user to say who gets the ball, on the page or
    * in the panel, before anything is stored. The app never picks the receiver.
    */
-  adding: 'handoff' | 'throw' | null
+  adding: { type: 'handoff' | 'throw'; at: number } | null
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -196,8 +196,15 @@ export interface State {
   showBall: (open: boolean) => void
   /** Opens the options of ball event `index`, or closes them. */
   openEvent: (index: number | null) => void
-  /** Starts adding a handoff or a throw, which waits for who gets it; `null` stops. */
+  /** Starts adding a handoff or a throw at `nextEventTime`, which waits for who gets it; `null` stops. */
   startAdding: (type: 'handoff' | 'throw' | null) => void
+  /** Sets when the handoff or throw being added happens, in seconds after the snap. Nothing is stored yet. */
+  timeAdding: (at: number) => void
+  /**
+   * A tap on empty paper in Draw mode, at `at`. With nobody chosen, it offers to add a player there; otherwise it lets
+   * him go. In the ball's panel it only steps back (see the action).
+   */
+  tapPaper: (at: Vec) => void
   /**
    * A player tapped on the page in Draw mode. While a ball event is being added or is open, he is who gets the ball;
    * otherwise he is chosen.
@@ -205,7 +212,7 @@ export interface State {
   tapPlayer: (id: string) => void
   /**
    * Gives the ball to player `id`: the receiver of the handoff or throw being added (stored as one step, at
-   * `nextEventTime`), or of the open event. With no snap yet, he gets the snap.
+   * the time chosen for it, in time order among the others), or of the open event. With no snap yet, he gets the snap.
    */
   giveTo: (id: string) => void
   /** Changes ball event `index` to `event`, as one step called `label`. A change the editor refuses is reported. */
@@ -317,17 +324,25 @@ const twentieth = (t: number) => Math.round(t * 20) / 20
 const eventsIn = (play: Play): BallEvent[] => play.ball?.events ?? []
 
 /**
- * When a handoff or throw added now happens: a moment after the last event, so the order stays as authored. The user
- * moves it; a suggestion may offer a better time. Never past the longest a play may last.
+ * When a handoff or throw being added happens unless the user says otherwise: 1 s after the snap, or half a second
+ * after the last event has landed (after a throw, once it is caught), when someone holds the ball again. The user
+ * chooses another time when adding, before or between the others. Never past the longest a play may last.
  */
 export function nextEventTime(play: Play): number {
-  const last = eventsIn(play).at(-1)
-  const after = !last || last.type === 'snap' ? 0 : last.at
+  const last = eventsOf(play).ball.at(-1)
+  const after = !last || last.type === 'snap' ? 0 : Math.max(last.at, last.arrives)
   return Math.min(MAX_TIME, twentieth(after + (after === 0 ? 1 : 0.5)))
 }
 
-/** Who holds the ball after the authored events, by the play as written: the last event's receiver. */
-export const holderOf = (play: Play): string | null => eventsIn(play).at(-1)?.to ?? null
+/** Where an event at `at` goes among the ball's events: after every one that is not later, so the order stays by time. */
+export function placeOf(play: Play, at: number): number {
+  const events = eventsIn(play)
+  const later = events.findIndex((e) => e.type !== 'snap' && e.at > at)
+  return later < 0 ? events.length : later
+}
+
+/** Who has the ball at `at` as the play is written: whoever the event before that moment gave it to. */
+export const holderAt = (play: Play, at: number): string | null => eventsIn(play)[placeOf(play, at) - 1]?.to ?? null
 
 /** `checkPlay`'s ball problems for a committed play, by the event's index, worked out once per play. */
 const ballChecked = new WeakMap<Play, Map<number, Problem[]>>()
@@ -468,7 +483,20 @@ export const useStore = create<State>()((set, get) => {
     showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null, step: null, ballOpen: false, event: null, adding: null }),
     showBall: (open) => set({ ballOpen: open, event: null, adding: null, chosen: null, addAt: null, report: null, suggestion: null, listing: false, step: null }),
     openEvent: (index) => set({ event: index, adding: null, report: null }),
-    startAdding: (type) => set({ adding: type, event: null, report: null }),
+    startAdding: (type) => set((s) => ({ adding: type && { type, at: nextEventTime(s.history.present) }, event: null, report: null })),
+    timeAdding: (at) => set((s) => (s.adding ? { adding: { ...s.adding, at }, report: null } : {})),
+    tapPaper: (at) => {
+      const s = get()
+      // In the ball's panel a tap on the paper only steps back: it stops choosing who gets the ball, or closes the open
+      // event. It never leaves the panel or offers to add a player.
+      if (s.ballOpen) {
+        if (s.adding) s.startAdding(null)
+        else if (s.event !== null) s.openEvent(null)
+        return
+      }
+      if (s.chosen || s.addAt) s.choose(null)
+      else s.offerAdd(at)
+    },
     tapPlayer: (id) => {
       const s = get()
       if (s.ballOpen && (s.adding || s.event !== null || eventsIn(s.history.present).length === 0)) s.giveTo(id)
@@ -483,15 +511,18 @@ export const useStore = create<State>()((set, get) => {
         return
       }
       if (s.adding) {
-        const type = s.adding
+        const { type, at } = s.adding
         change((present) => {
-          const at = nextEventTime(present)
-          const giver = holderOf(present)
+          // In time order, before or between the others when the user chose an earlier time.
+          const index = placeOf(present, at)
+          const giver = holderAt(present, at)
           const what = type === 'handoff' ? 'handoff' : 'throw'
+          const events = eventsIn(present).slice()
+          events.splice(index, 0, { type, to: id, at })
           return {
-            play: setBallEvents(present, [...eventsIn(present), { type, to: id, at }]),
+            play: setBallEvents(present, events),
             label: `Add ${giver ? `${labelOf(present, giver)}'s ` : 'a '}${what} to ${who}`,
-            after: { event: eventsIn(present).length, adding: null },
+            after: { event: index, adding: null },
           }
         })
         return
