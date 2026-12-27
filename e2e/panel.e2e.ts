@@ -67,12 +67,37 @@ test.describe('the player panel', () => {
     await expect(field(page, /^Starts at/)).toBeVisible()
     await expect(field(page, /^How long/)).toBeVisible()
     await expect(page.getByRole('group', { name: 'Who he blocks' })).toBeVisible()
-    // Rare options wait behind More.
+    // Dagger has two DEs, both labelled DE: who he blocks is said in full under the row, so they are told apart.
+    await expect(page.locator('.player-target')).toHaveText('Left defensive end')
+    // A block has no rare options, so no More; and while a step is open, only the step's Remove shows.
+    await expect(button(page, 'More')).toHaveCount(0)
+    await expect(button(page, 'Remove')).toHaveCount(0)
+    await expect(button(page, 'Remove step')).toBeVisible()
+    await press(button(page, 'All steps'), info)
+    // A run's rare options wait behind More.
+    await press(step(page, 'Run straight, backpedalling'), info)
     await expect(page.locator('.player-more')).toHaveCount(0)
     await press(button(page, 'More'), info)
     await expect(page.locator('.player-more')).toHaveCount(1)
     await press(button(page, 'All steps'), info)
     await expect(page.getByRole('list', { name: 'Steps' })).toBeVisible()
+    await expect(button(page, 'Remove')).toBeVisible()
+  })
+
+  test('shows a time exactly as written, and a wait needs a number', async ({ page }, info) => {
+    await choose(page, 'LT', info)
+    await press(step(page, 'Block DE to the end'), info)
+    await write(page, /^How long/, '1.25')
+    await expect(page.locator('.player-step-title')).toHaveText('Block DE for 1.25 s')
+    await expect(field(page, /^How long/)).toHaveValue('1.25')
+    // More than two decimals could not be shown as written: refused, and nothing changes.
+    await write(page, /^How long/, '1.255')
+    await expect(page.locator('.player-problem')).toHaveText('Use at most two decimals.')
+    await expect(page.locator('.player-step-title')).toHaveText('Block DE for 1.25 s')
+    await expect(button(page, "Undo Set how long for LT's step 2")).toBeEnabled()
+    // Who he blocks, named the way it reads.
+    await press(page.getByRole('group', { name: 'Who he blocks' }).getByRole('button', { name: 'Whoever comes' }), info)
+    await expect(button(page, 'Undo Set who LT blocks in step 2')).toBeEnabled()
   })
 
   test('a duration on an open-ended block brings back the pen, and draws his next run', async ({ page }, info) => {
@@ -123,6 +148,22 @@ test.describe('the player panel', () => {
     expect(mark).toBe(plain)
     await press(button(page, "Undo Set the start for LT's step 2"), info)
     await expect(page.locator('.player-flagged')).toHaveCount(0)
+  })
+
+  test('a pasted job longer than one sentence is refused with a message, and nothing is cut', async ({ page }, info) => {
+    await choose(page, 'X', info)
+    const before = (await storedPlay(page)).players.find((p) => p.id === 'X') as unknown as { job: string }
+    const long = 'Run hard off the line, sell the go, then break flat inside at fifteen yards and settle in the window.'.padEnd(120, '.')
+    expect(long).toHaveLength(120)
+    await field(page, 'Job').fill(long)
+    // A quiet count, in ink, near and past the limit.
+    await expect(page.locator('.kit-count')).toHaveText('120 of 90')
+    await field(page, 'Job').press('Enter')
+    await expect(note(page)).toContainText('X: Use 1 to 90 characters for job.')
+    // Nothing was cut and nothing changed: the whole text is still in the field, and the play keeps the old job.
+    await expect(field(page, 'Job')).toHaveValue(long)
+    await expect(button(page, 'Undo')).toBeDisabled()
+    expect((await storedPlay(page)).players.find((p) => p.id === 'X')).toMatchObject({ job: before.job })
   })
 
   test('refuses a time that is not a number, and changes nothing', async ({ page }, info) => {

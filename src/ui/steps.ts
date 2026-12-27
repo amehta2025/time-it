@@ -1,7 +1,10 @@
 import { eventsOf, type Action, type Play, type Problem } from '../engine'
 
-/** A number of seconds or yards as the panel says it: to a tenth, without trailing zeros. */
-export const num = (n: number) => String(Math.round(n * 10) / 10)
+/**
+ * A number of seconds or yards as the panel says it: to at most two decimals, without trailing zeros. The panel takes
+ * no more than two decimals, so a value set there shows exactly as written: 1.25 stays 1.25, and 0.04 s is not "0 s".
+ */
+export const num = (n: number) => String(Math.round(n * 100) / 100)
 
 const ROUTE_NAMES: Record<string, string> = {
   go: 'a go', flat: 'a flat', drag: 'a drag', slant: 'a slant', out: 'an out', in: 'an in', curl: 'a curl',

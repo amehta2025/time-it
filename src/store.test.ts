@@ -478,11 +478,15 @@ describe('the player panel', () => {
     expect(x().job).toBe(dagger.players.find((p) => p.id === 'X')!.job)
   })
 
-  it('refuses a job longer than one short sentence', () => {
+  it('refuses a job longer than one short sentence, with a plain message, and cuts nothing', () => {
     s().draw()
-    s().writeJob('X', 'x'.repeat(91))
-    expect(s().report).toMatchObject({ refused: true })
+    const before = x().job
+    expect(s().writeJob('X', 'x'.repeat(120))).toBe(false)
+    expect(s().report).toMatchObject({ refused: true, details: ['X: Use 1 to 90 characters for job.'] })
     expect(s().history.past).toHaveLength(0)
+    expect(x().job).toBe(before)
+    expect(s().writeWhy('X', 'x'.repeat(90))).toBe(true)
+    expect(x().why).toHaveLength(90)
   })
 
   it('changes a step as one step to undo, and removes a step', () => {

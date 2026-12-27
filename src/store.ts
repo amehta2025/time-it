@@ -139,10 +139,13 @@ export interface State {
   relabel: (id: string, label: string) => void
   /** Lines one team up in `formation`, as one step, and reports how many moved. */
   lineUp: (formation: FormationData) => void
-  /** Sets player `id`'s job, or clears it with an empty text, as one step. */
-  writeJob: (id: string, text: string) => void
-  /** Sets why player `id` has his job, or clears it with an empty text, as one step. */
-  writeWhy: (id: string, text: string) => void
+  /**
+   * Sets player `id`'s job, or clears it with an empty text, as one step. A text the editor refuses (longer than one
+   * short sentence) changes nothing and is reported; the result says whether it was taken.
+   */
+  writeJob: (id: string, text: string) => boolean
+  /** Sets why player `id` has his job, or clears it with an empty text, as one step, like `writeJob`. */
+  writeWhy: (id: string, text: string) => boolean
   /** Opens the options of the chosen player's step `index`, or closes them. */
   openStep: (index: number | null) => void
   /**
@@ -433,12 +436,10 @@ export const useStore = create<State>()((set, get) => {
     relabel: (id, label) => {
       change((present) => ({ play: relabelPlayer(present, id, label), label: `Relabel ${labelOf(present, id)}` }))
     },
-    writeJob: (id, text) => {
-      change((present) => ({ play: setJob(present, id, text.trim() || undefined), label: `Write ${labelOf(present, id)}'s job` }))
-    },
-    writeWhy: (id, text) => {
-      change((present) => ({ play: setWhy(present, id, text.trim() || undefined), label: `Write why for ${labelOf(present, id)}` }))
-    },
+    writeJob: (id, text) =>
+      change((present) => ({ play: setJob(present, id, text.trim() || undefined), label: `Write ${labelOf(present, id)}'s job` })),
+    writeWhy: (id, text) =>
+      change((present) => ({ play: setWhy(present, id, text.trim() || undefined), label: `Write why for ${labelOf(present, id)}` })),
     openStep: (index) => set({ step: index, report: null }),
     editStep: (id, index, action, label) => {
       change((present) => ({ play: changeAction(present, id, index, action), label }))
