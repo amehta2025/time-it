@@ -100,7 +100,7 @@ describe('every operation leaves its input alone and gives a valid play', () => 
 describe('edits that would break the play throw, naming the player', () => {
   const refused: [string, (play: Play) => unknown, string][] = [
     ['a defensive role on offense', p => setRole(p, 'X', 'CB'), 'X: CB is not a role on offense.'],
-    ['a start off the field', p => movePlayer(p, 'X', { x: -40, y: 0 }), 'X: Keep both coordinates on the field.'],
+    ['a start off the field', p => movePlayer(p, 'X', { x: -40, y: 0 }), 'X starts off the field.'],
     ['an action after an open-ended one', p => addAction(p, 'CB', { do: 'wait', for: 1 }), 'CB: Set a duration before adding another action.'],
     ['a follow loop', p => changeAction(changeAction(p, 'X', 0, { do: 'follow', target: 'H', for: 1 }), 'H', 0, { do: 'follow', target: 'X' }), 'H: Following X creates a loop.'],
     ['blocking a teammate', p => changeAction(p, 'LT', 0, { do: 'block', target: 'QB' }), 'LT: Choose an opponent to block.'],
@@ -140,7 +140,7 @@ describe('removing a player', () => {
   it('removes what depended on him in the same step and says so', () => {
     const { play, removed } = edited(p => removePlayer(p, 'H'), firstOf)
     expect(removed.map(r => r.message)).toEqual([
-      'Removing H also removed S following H.',
+      'S no longer follows H.',
       'Removing H also removed the throw to H.',
     ])
     expect(play.players.map(p => p.id)).not.toContain('H')
@@ -161,7 +161,7 @@ describe('removing a player', () => {
     const { removed } = edited(p => removePlayer(p, 'LB'), firstOf)
     expect(removed).toEqual([{
       kind: 'action', player: 'LT', index: 0, action: { do: 'block', target: 'LB' },
-      message: 'Removing LB also removed LT blocking LB.',
+      message: 'LT no longer blocks LB.',
     }])
   })
 
@@ -221,7 +221,7 @@ describe('players and actions', () => {
     }
     expect(error).toBeInstanceOf(EditError)
     expect((error as EditError).problems.every(p => p.player === 'X')).toBe(true)
-    expect((error as EditError).problems.map(p => p.message)).toContain('X: Keep both coordinates on the field.')
+    expect((error as EditError).problems.map(p => p.message)).toContain('X: The run goes off the field.')
     expect(play).toEqual(before)
     // One yard wider still fits, and the whole route moves with him.
     expect(movePlayer(play, 'X', { x: -21, y: -1 }).players[1].actions).toEqual([
@@ -347,6 +347,17 @@ describe('drawRun', () => {
     const kept = far?.ok ? far.play.players[0].actions![1] : null
     expect(kept?.do === 'run' && kept.path).toEqual([{ x: 1.6, y: 10 }, { x: 10, y: 10 }])
 
+    const stroke: Stroke = frozen({ points: [[0, 12.5, 0], [4, 12.5, 0.5], [10, 12.5, 1]] })
+    const forced = drawRun(play, 'X', stroke, undefined, { attach: 'always' })
+    expect(forced?.ok && forced.play.players[0].actions![1]).toEqual({
+      do: 'run', path: [{ x: 10, y: 10 }], stroke,
+    })
+    expect(forced?.ok && parsePlay(forced.play).ok).toBe(true)
+    const drawn = drawRun(play, 'X', { points: [[1, 10, 0], [10, 10, 1]] }, undefined, { attach: 'never' })
+    expect(drawn?.ok && drawn.play.players[0].actions![1]).toMatchObject({
+      path: [{ x: 1, y: 10 }, { x: 10, y: 10 }],
+    })
+
     // The rule itself. Where the next run turns a corner, the engine rounds it and has him short of (0, 10) when
     // the next run begins; the origin is still the end as drawn. With a gap before it, he has stopped there anyway.
     const corner = frozen(addAction(play, 'X', { do: 'run', path: [{ x: 10, y: 10 }] }))
@@ -431,7 +442,7 @@ describe('applyFormation', () => {
     const problems = (error as EditError).problems
     expect(new Set(problems.map(p => p.player))).toEqual(new Set(['X', 'H']))
     expect(problems.map(p => p.message)).toEqual(expect.arrayContaining([
-      'X: Keep both coordinates on the field.', 'H: Keep both coordinates on the field.',
+      'X: The run goes off the field.', 'H: The run goes off the field.',
     ]))
     // Nothing was applied, not even the quarterback's move, which on its own would fit.
     expect(play).toEqual(before)
@@ -465,5 +476,48 @@ describe('applyFormation', () => {
   it('touches only the formation team', () => {
     const { play } = edited(p => applyFormation(p, { team: 'defense', spots: [{ label: 'CB', role: 'CB', x: -19, y: 8 }] }), firstOf)
     expect(play.players.filter(p => p.team === 'offense')).toEqual(sample().players.filter(p => p.team === 'offense'))
+  })
+})
+
+describe('explicit attachment at a joined run', () => {
+  const play = frozen(setActions(sample(), 'X', [{ do: 'run', path: [{ x: -10, y: 5 }] }]))
+  it.each(['go', 'out', 'in'])('shifts a dense %s from a handle but keeps distant ink', name => {
+    const dx = name === 'go' ? 0 : name === 'out' ? -6 : 6
+    function stroke(offset: number): Stroke {
+      const points: Stroke['points'] = []
+      for (let i = 0; i <= 80; i++) points.push([-10, 5 + offset + 0.15 * i, i / 100])
+      if (dx) for (let i = 1; i <= 40; i++) points.push([-10 + dx * i / 40, 17 + offset, (80 + i) / 100])
+      return frozen({ points })
+    }
+    const reference = drawRun(play, 'X', stroke(0))
+    expect(reference).toMatchObject({ ok: true, route: { name } })
+    if (!reference?.ok) throw new Error('Missing reference route')
+    for (const offset of [2.5, 15]) {
+      const raw = stroke(offset)
+      const result = drawRun(play, 'X', raw, undefined, { attach: 'always' })
+      if (!result?.ok) throw new Error('Expected a valid joined run')
+      const run = result.play.players[1].actions![1]
+      expect(parsePlay(result.play).ok).toBe(true)
+      expect(run).toMatchObject({ stroke: raw })
+      expect(result.reached).toBe(offset === 2.5)
+      if (result.reached) {
+        expect(result.shift).toEqual({ x: 0, y: -2.5 })
+        expect(result.route).toEqual(reference.route)
+        expect(run).toEqual({ ...reference.play.players[1].actions![1], stroke: raw })
+      } else {
+        expect(result.shift).toEqual({ x: 0, y: 0 })
+        expect(run.do === 'run' && run.path[0]).toEqual({ x: -10, y: 20 })
+      }
+    }
+  })
+
+  it.each(['auto', 'always', 'never'] as const)('retains an unresolved start under %s', attach => {
+    // An open-ended action leaves no usable origin. Only the first sample
+    // is outside the field, so dropping it would hide the path problem.
+    const stroke: Stroke = { points: [[-28, 7, 0], [-20, 12, 1]] }
+    const result = drawRun(frozen(sample()), 'CB', stroke, undefined, { attach })
+    expect(result).toMatchObject({ ok: false, problems: [
+      { player: 'CB', code: 'invalid-field', where: ['players', expect.any(Number), 'actions', 1, 'path', 0, 'x'] },
+    ] })
   })
 })

@@ -409,10 +409,12 @@ These are the only rules the engine uses to move people. Constants are chosen in
 1. at the ball, if it is in the air toward him, or after any throw has been made;
 2. at the throw target, from 1.0 s before he throws (quarterback's eyes);
 3. at his block or follow target;
-4. at the ball holder, while guarding;
+4. at the ball holder while guarding, or at the ball while it is in the air on the snap;
 5. where his body faces.
 
 The body faces the way he travels (reversed when backpedalling). Standing still, he keeps his last facing.
+
+**Coverage stance.** During `guard` and `follow`, a player who moves away from or across what his head watches (the cosine between travel and that bearing below −0.2) keeps his body facing it: a backpedal or shuffle. He turns and runs only when his speed stays at or above `BACKPEDAL_SPEED` = 5.5 yd/s for at least `MIN_RUN` = 0.4 s ahead; once running he returns to the stance only below `RESUME_BACKPEDAL` = 4.5 yd/s, and a mode lasts at least 0.5 s. Under `SETTLED_SPEED` = 0.2 yd/s (for example a rusher held by a blocker) he keeps facing what he watches. Positions never depend on facing. `run` and `block` steps are not affected.
 
 ## 7. Drawing and recognition
 

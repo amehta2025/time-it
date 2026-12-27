@@ -21,9 +21,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T8 | Formations and editing | 4 | T1, T6 | merged | — | #25 |
 | T9 | Example plays | 5 | T5, T7, T8 | merged | — | #27 |
 | T10 | Migration | 5 (after T9) | T2, T9 | merged | — | #30 |
-| T11 | Player placement | 6 | T4, T8, T10 | in progress | — | — |
-| T12 | Persistence | 6 | T10 | not started | Engine agent finishing the defender-facing fix (#29) | — |
-| T13 | Drawing | 7 | T6, T11 | not started | T11 | — |
+| T11 | Player placement | 6 | T4, T8, T10 | merged | — | #32 |
+| T12 | Persistence | 6 | T10 | in progress | — | — |
+| T13 | Drawing | 7 | T6, T11 | in progress | — | — |
 | T14 | Files and links | 7 | T12 | not started | T12 | — |
 | T15 | Player panel | 8 | T7, T13 | not started | T13 | — |
 | T16 | Ball editing | 9 | T5, T15 | not started | T15 | — |
@@ -140,6 +140,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 - **Folders:** `src/scene/`, `src/ui/`, `src/store.ts`
 - **Delivers:** drawing a run from the pen handle; strokes stored raw; route guess shown as a suggestion.
 - **Also (from T8 review):** consider an explicit no-attach option for `readStroke` (engine) so the editor need not pass an out-of-reach origin to keep a drawn start.
+- **Also (from T11 review):** Undo after a formation must not reopen the formation strip (clear it on applying a formation or changing selection); a test that redo alone clears the report; `src/boundaries.test.ts` must also catch side-effect-only imports.
 - **Acceptance:** the stored stroke equals the touch input converted to yards; a recognised route is not stored until accepted; a drawn run is one undo step.
 
 ### T14 · Files and links
@@ -230,3 +231,5 @@ Anything else is escalated to the repo owner.
 - 2026-12-26 · T8 merged (#25) after three Codex review rounds: drawn runs start where the player actually is, moved players carry their routes, identical edits add no undo step, formation reapply is stable. Spec §8 updated. T9 starts.
 - 2026-12-26 · T9 merged (#27, squashed to keep review images out of history) after four Claude review rounds: Mesh coverage contested, Dagger safety reacts to the seam, Counter rebuilt as a real counter with no staged defenders. Recordings moved to T10. T10 starts.
 - 2026-12-26 · T10 merged (#30, squashed) after two Claude review rounds (the Codex reviewer hit its usage limit): short straight runs drawn as authored, overlapping timeline labels hidden, Counter's lineman runs end in block bars, job-to-why switch tested. The app now runs on the version 1 engine; the legacy engine and version 0 plays are gone. Spec §10, §11 and §14 updated. T11 starts; T12 starts when the engine agent finishes the defender-facing fix (#29, in review, hip-flip hysteresis being added).
+- 2026-12-27 · Defender facing merged (#29, squashed) after two Claude review rounds: defenders backpedal and shuffle facing the play, with hysteresis so hips do not flip; positions unchanged; one reference image updated. Spec §6 updated. Interleaved timing showed no performance regression; the 60 ms cold interactions gate has little headroom on any commit and goes to the engine agent.
+- 2026-12-27 · T11 merged (#32, squashed, CI re-run after #29) after two Codex review rounds: a refused drop changes nothing, undo cannot be replayed by a stale field, undo and redo stay on screen, every refusal is named, scene and ui reach the editor only through the store. T12 and T13 start.

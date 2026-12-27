@@ -3,8 +3,27 @@ import { counter } from '../../plays/v1/counter'
 import { dagger } from '../../plays/v1/dagger'
 import { mesh } from '../../plays/v1/mesh'
 import { DT, eventsOf, parsePlay, stateAt } from '..'
+import { Trace } from './trace'
 import { CoverageFacing } from './simulation'
 import { angleTo, turn } from './geometry'
+
+it('stays in a run at 5 yd/s and resumes backpedaling only below 4.5 yd/s', () => {
+  // The defender runs directly away from his target throughout. Allow the
+  // half-second hold to expire so only the speed threshold controls re-entry.
+  const trace = new Trace({ x: 0, y: 0 }, 0, 2)
+  trace.last = Math.round(2 / DT)
+  trace.dir.fill(0)
+  const mode = new CoverageFacing()
+  function backing(t: number, speed: number) {
+    const frame = Math.round(t / DT)
+    trace.speed[frame] = speed
+    return mode.backpedal(frame, trace, frame, 0, Math.PI)
+  }
+  expect(backing(0, 6)).toBe(false)
+  expect(backing(1, 5)).toBe(false)
+  expect(backing(1.1, 4.5)).toBe(false)
+  expect(backing(1.2, 4.4)).toBe(true)
+})
 
 // Unwrap each tick before measuring the two legs of a reversal across +/- pi.
 function largestReversal(angles: number[]) {
