@@ -1,7 +1,24 @@
 import { eventsOf, type Action, type Play, type Problem } from '../engine'
 
-/** A number of seconds or yards as the panel says it: to a tenth, without trailing zeros. */
-export const num = (n: number) => String(Math.round(n * 10) / 10)
+/**
+ * A number of seconds or yards as the panel says it: to at most two decimals, without trailing zeros. The panel takes
+ * no more than two decimals, so a value set there shows exactly as written: 1.25 stays 1.25, and 0.04 s is not "0 s".
+ */
+export const num = (n: number) => String(Math.round(n * 100) / 100)
+
+/**
+ * Reads a number of seconds or yards from a field. Empty means "none" (`undefined`); anything that is not a number is
+ * `null`, so the caller can say so instead of guessing.
+ */
+export function reading(text: string): number | undefined | null {
+  const t = text.trim()
+  if (t === '') return undefined
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+/** Why a number written by hand is not taken: more than two decimals, which the panel could not show as written. */
+export const twoPlaces = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-9 ? null : 'Use at most two decimals.')
 
 const ROUTE_NAMES: Record<string, string> = {
   go: 'a go', flat: 'a flat', drag: 'a drag', slant: 'a slant', out: 'an out', in: 'an in', curl: 'a curl',

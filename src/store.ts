@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import {
   addPlayer, applyFormation, changeAction, commit, drawRun, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer,
-  removeAction, removePlayer, renamePlay, runOrigin, setJob, setWhy, undo, undoLabel, type History,
+  removeAction, removePlayer, renamePlay, runOrigin, setBallEvents, setJob, setWhy, undo, undoLabel, type History,
 } from './editor'
 import {
-  ALWAYS_REACH, checkPlay, eventsOf, parsePlay, type Action, type Play, type Problem, type Route, type Stroke, type Team, type Vec,
+  ALWAYS_REACH, checkPlay, eventsOf, MAX_TIME, parsePlay, suggested, type Action, type BallEvent, type Play, type Problem, type Route,
+  type Stroke, type Suggestion, type Team, type Vec,
 } from './engine'
 import type { FormationData } from './plays/formations'
 import { dagger } from './plays/v1/dagger'
@@ -90,6 +91,15 @@ export interface State {
   listing: boolean
   /** In Draw mode, the chosen player's step whose options are open, by its index, or none. Never in history. */
   step: number | null
+  /** In Draw mode, whether the ball's panel is showing: the snap, handoffs and throws. Never in history. */
+  ballOpen: boolean
+  /** In the ball's panel, the event whose options are open, by its index, or none. */
+  event: number | null
+  /**
+   * In the ball's panel, a handoff or throw being added: it waits for the user to say who gets the ball, on the page or
+   * in the panel, before anything is stored. The app never picks the receiver.
+   */
+  adding: 'handoff' | 'throw' | null
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -139,10 +149,13 @@ export interface State {
   relabel: (id: string, label: string) => void
   /** Lines one team up in `formation`, as one step, and reports how many moved. */
   lineUp: (formation: FormationData) => void
-  /** Sets player `id`'s job, or clears it with an empty text, as one step. */
-  writeJob: (id: string, text: string) => void
-  /** Sets why player `id` has his job, or clears it with an empty text, as one step. */
-  writeWhy: (id: string, text: string) => void
+  /**
+   * Sets player `id`'s job, or clears it with an empty text, as one step. A text the editor refuses (longer than one
+   * short sentence) changes nothing and is reported; the result says whether it was taken.
+   */
+  writeJob: (id: string, text: string) => boolean
+  /** Sets why player `id` has his job, or clears it with an empty text, as one step, like `writeJob`. */
+  writeWhy: (id: string, text: string) => boolean
   /** Opens the options of the chosen player's step `index`, or closes them. */
   openStep: (index: number | null) => void
   /**
@@ -179,6 +192,39 @@ export interface State {
   penCancel: () => void
   /** Opens or closes the list of formations. */
   showFormations: (open: boolean) => void
+  /** Opens or closes the ball's panel. Opening it lets the chosen player go. */
+  showBall: (open: boolean) => void
+  /** Opens the options of ball event `index`, or closes them. */
+  openEvent: (index: number | null) => void
+  /** Starts adding a handoff or a throw, which waits for who gets it; `null` stops. */
+  startAdding: (type: 'handoff' | 'throw' | null) => void
+  /**
+   * A player tapped on the page in Draw mode. While a ball event is being added or is open, he is who gets the ball;
+   * otherwise he is chosen.
+   */
+  tapPlayer: (id: string) => void
+  /**
+   * Gives the ball to player `id`: the receiver of the handoff or throw being added (stored as one step, at
+   * `nextEventTime`), or of the open event. With no snap yet, he gets the snap.
+   */
+  giveTo: (id: string) => void
+  /** Changes ball event `index` to `event`, as one step called `label`. A change the editor refuses is reported. */
+  editEvent: (index: number, event: BallEvent, label: string) => void
+  /** Removes ball event `index`, as one step. */
+  removeEvent: (index: number) => void
+  /**
+   * A finger dragging event `index`'s mark on the timeline to `at`: shows the play with it there, as a draft that is
+   * not in history. A time the editor refuses leaves the draft where it was.
+   */
+  dragEvent: (index: number, at: number) => void
+  /** The finger let go: commits event `index` at `at` as one step. A time the editor refuses is reported. */
+  dropEvent: (index: number, at: number) => void
+  /** The errors the simulation finds for each ball event (`checkPlay`), by the event's index. Once per committed play. */
+  ballProblems: () => Map<number, Problem[]>
+  /** What `suggested` offers for each ball event, by the event's index. Nothing is applied until it is accepted. */
+  ballOffers: () => Map<number, Suggestion>
+  /** Accepts the offer for ball event `index`: its play, committed as exactly one step. */
+  acceptOffer: (index: number) => void
   /** Stores the offered route name on the run it was offered for, as one step. */
   acceptRoute: () => void
   /** Turns the offered route name down. Nothing is stored. */
@@ -264,6 +310,70 @@ function problemsIn(play: Play, id: string): Map<number, Problem[]> {
   return byPlayer.get(id)!
 }
 
+/** A ball event's time in the panel: to a twentieth of a second, which reads exactly in two decimals. */
+const twentieth = (t: number) => Math.round(t * 20) / 20
+
+/** The ball's events in `play`. */
+const eventsIn = (play: Play): BallEvent[] => play.ball?.events ?? []
+
+/**
+ * When a handoff or throw added now happens: a moment after the last event, so the order stays as authored. The user
+ * moves it; a suggestion may offer a better time. Never past the longest a play may last.
+ */
+export function nextEventTime(play: Play): number {
+  const last = eventsIn(play).at(-1)
+  const after = !last || last.type === 'snap' ? 0 : last.at
+  return Math.min(MAX_TIME, twentieth(after + (after === 0 ? 1 : 0.5)))
+}
+
+/** Who holds the ball after the authored events, by the play as written: the last event's receiver. */
+export const holderOf = (play: Play): string | null => eventsIn(play).at(-1)?.to ?? null
+
+/** `checkPlay`'s ball problems for a committed play, by the event's index, worked out once per play. */
+const ballChecked = new WeakMap<Play, Map<number, Problem[]>>()
+function ballProblemsIn(play: Play): Map<number, Problem[]> {
+  let found = ballChecked.get(play)
+  if (!found) {
+    found = new Map()
+    for (const p of checkPlay(play)) {
+      if (p.where[0] !== 'ball' || p.where[1] !== 'events' || typeof p.where[2] !== 'number') continue
+      found.set(p.where[2], [...(found.get(p.where[2]) ?? []), p])
+    }
+    ballChecked.set(play, found)
+  }
+  return found
+}
+
+/**
+ * `suggested`'s offers for a committed play's ball events, by the index of the event each one changes, worked out
+ * once per play. An offer that changes something other than one ball event is not shown here.
+ */
+const ballSuggested = new WeakMap<Play, Map<number, Suggestion>>()
+function ballOffersIn(play: Play): Map<number, Suggestion> {
+  let found = ballSuggested.get(play)
+  if (!found) {
+    found = new Map()
+    const now = eventsIn(play)
+    for (const s of suggested(play)) {
+      const next = eventsIn(s.next)
+      if (next.length !== now.length) continue
+      const changed = next.flatMap((e, i) => (JSON.stringify(e) === JSON.stringify(now[i]) ? [] : [i]))
+      if (changed.length === 1 && !found.has(changed[0])) found.set(changed[0], s)
+    }
+    ballSuggested.set(play, found)
+  }
+  return found
+}
+
+/** How a ball event is named in a step to undo: "QB's handoff", "the snap". */
+function eventName(play: Play, index: number): string {
+  const event = eventsIn(play)[index]
+  if (!event || event.type === 'snap') return 'the snap'
+  const giver = index > 0 ? eventsIn(play)[index - 1].to : null
+  const word = event.type === 'handoff' ? 'handoff' : 'throw'
+  return giver ? `${labelOf(play, giver)}'s ${word}` : `the ${word}`
+}
+
 const play = builtIn(dagger)
 const labelOf = (play: Play, id: string) => play.players.find((p) => p.id === id)?.label ?? id
 
@@ -296,6 +406,9 @@ export const useStore = create<State>()((set, get) => {
     suggestion: null,
     listing: false,
     step: null,
+    ballOpen: false,
+    event: null,
+    adding: null,
     report: null,
     view: 'page',
     selected: firstPick(play),
@@ -337,15 +450,104 @@ export const useStore = create<State>()((set, get) => {
       opened: get().opened + 1,
       play: next, history: historyOf(next), undoing: null, redoing: null, selected: firstPick(next),
       mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null,
+      ballOpen: false, event: null, adding: null,
     }),
-    draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null }),
+    draw: () => set({
+      mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null,
+      ballOpen: false, event: null, adding: null,
+    }),
     watch: () => set((s) => ({
       mode: 'watch', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null,
-      listing: false, step: null, play: s.history.present,
+      listing: false, step: null, play: s.history.present, ballOpen: false, event: null, adding: null,
     })),
-    choose: (id) => set((s) => ({ chosen: id, addAt: null, report: null, listing: false, step: s.chosen === id ? s.step : null, suggestion: s.suggestion?.id === id ? s.suggestion : null })),
-    offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false, step: null }),
-    showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null, step: null }),
+    choose: (id) => set((s) => ({
+      chosen: id, addAt: null, report: null, listing: false, step: s.chosen === id ? s.step : null, suggestion: s.suggestion?.id === id ? s.suggestion : null,
+      ballOpen: false, event: null, adding: null,
+    })),
+    offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false, step: null, ballOpen: false, event: null, adding: null }),
+    showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null, step: null, ballOpen: false, event: null, adding: null }),
+    showBall: (open) => set({ ballOpen: open, event: null, adding: null, chosen: null, addAt: null, report: null, suggestion: null, listing: false, step: null }),
+    openEvent: (index) => set({ event: index, adding: null, report: null }),
+    startAdding: (type) => set({ adding: type, event: null, report: null }),
+    tapPlayer: (id) => {
+      const s = get()
+      if (s.ballOpen && (s.adding || s.event !== null || eventsIn(s.history.present).length === 0)) s.giveTo(id)
+      else s.choose(id)
+    },
+    giveTo: (id) => {
+      const s = get()
+      const events = eventsIn(s.history.present)
+      const who = labelOf(s.history.present, id)
+      if (events.length === 0) {
+        change((present) => ({ play: setBallEvents(present, [{ type: 'snap', to: id }]), label: `Snap to ${who}` }))
+        return
+      }
+      if (s.adding) {
+        const type = s.adding
+        change((present) => {
+          const at = nextEventTime(present)
+          const giver = holderOf(present)
+          const what = type === 'handoff' ? 'handoff' : 'throw'
+          return {
+            play: setBallEvents(present, [...eventsIn(present), { type, to: id, at }]),
+            label: `Add ${giver ? `${labelOf(present, giver)}'s ` : 'a '}${what} to ${who}`,
+            after: { event: eventsIn(present).length, adding: null },
+          }
+        })
+        return
+      }
+      if (s.event === null) return
+      const index = s.event
+      const event = events[index]
+      if (!event || event.to === id) return
+      change((present) => ({
+        play: setBallEvents(present, eventsIn(present).map((e, i) => (i === index ? { ...e, to: id } : e))),
+        label: event.type === 'snap' ? `Snap to ${who}` : `Give ${eventName(present, index)} to ${who}`,
+      }))
+    },
+    editEvent: (index, event, label) => {
+      change((present) => ({ play: setBallEvents(present, eventsIn(present).map((e, i) => (i === index ? event : e))), label }))
+    },
+    removeEvent: (index) => {
+      change((present) => {
+        const events = eventsIn(present).filter((_, i) => i !== index)
+        return { play: setBallEvents(present, events.length ? events : null), label: `Remove ${eventName(present, index)}`, after: { event: null } }
+      })
+    },
+    dragEvent: (index, at) =>
+      set((s) => {
+        const events = eventsIn(s.history.present)
+        const event = events[index]
+        if (!event || event.type === 'snap') return {}
+        try {
+          return { play: setBallEvents(s.history.present, events.map((e, i) => (i === index ? { ...event, at: twentieth(at) } : e))) }
+        } catch (error) {
+          if (error instanceof EditError) return {}
+          throw error
+        }
+      }),
+    dropEvent: (index, at) => {
+      const event = eventsIn(get().history.present)[index]
+      if (!event || event.type === 'snap') return
+      const when = twentieth(at)
+      if (when === event.at) {
+        set((s) => ({ play: s.history.present }))
+        return
+      }
+      change((present) => ({
+        play: setBallEvents(present, eventsIn(present).map((e, i) => (i === index ? { ...event, at: when } : e))),
+        label: `Move ${eventName(present, index)} to ${when} s`,
+      }))
+    },
+    ballProblems: () => ballProblemsIn(get().history.present),
+    ballOffers: () => ballOffersIn(get().history.present),
+    acceptOffer: (index) => {
+      const offer = ballOffersIn(get().history.present).get(index)
+      if (!offer) return
+      const moved = eventsIn(offer.next)[index]
+      const when = moved && moved.type !== 'snap' ? ` to ${Math.round(moved.at * 100) / 100} s` : ''
+      change((present) => ({ play: offer.next, label: `Move ${eventName(present, index)}${when}` }))
+    },
     originOf: (id) => originIn(get().history.present, id),
     penDown: (id, sample, reach = PEN_REACH) => {
       // The ink is moved the way the engine will move the run: onto where he is when it begins.
@@ -413,7 +615,8 @@ export const useStore = create<State>()((set, get) => {
         }
       }),
     drop: (id, to) =>
-      change((present) => ({ play: movePlayer(present, id, to), label: `Move ${labelOf(present, id)}`, after: { chosen: id, addAt: null } })),
+      // In the ball's panel a player is moved, not chosen, so the ball's events stay in view while he moves.
+      change((present) => ({ play: movePlayer(present, id, to), label: `Move ${labelOf(present, id)}`, after: get().ballOpen ? {} : { chosen: id, addAt: null } })),
     cancel: () => set((s) => ({ play: s.history.present })),
     add: (team, at) => {
       change((present) => {
@@ -433,12 +636,10 @@ export const useStore = create<State>()((set, get) => {
     relabel: (id, label) => {
       change((present) => ({ play: relabelPlayer(present, id, label), label: `Relabel ${labelOf(present, id)}` }))
     },
-    writeJob: (id, text) => {
-      change((present) => ({ play: setJob(present, id, text.trim() || undefined), label: `Write ${labelOf(present, id)}'s job` }))
-    },
-    writeWhy: (id, text) => {
-      change((present) => ({ play: setWhy(present, id, text.trim() || undefined), label: `Write why for ${labelOf(present, id)}` }))
-    },
+    writeJob: (id, text) =>
+      change((present) => ({ play: setJob(present, id, text.trim() || undefined), label: `Write ${labelOf(present, id)}'s job` })),
+    writeWhy: (id, text) =>
+      change((present) => ({ play: setWhy(present, id, text.trim() || undefined), label: `Write why for ${labelOf(present, id)}` })),
     openStep: (index) => set({ step: index, report: null }),
     editStep: (id, index, action, label) => {
       change((present) => ({ play: changeAction(present, id, index, action), label }))

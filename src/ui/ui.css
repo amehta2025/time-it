@@ -76,7 +76,7 @@ nav.mode {
 .draw-body {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
   max-width: 30em;
   min-height: 0;
@@ -166,6 +166,14 @@ nav.mode {
   font-size: 16px;
 }
 
+.player-sentence {
+  align-items: flex-start;
+}
+
+.player-sentence > span:first-child {
+  padding-top: 10px;
+}
+
 .player-sentence .kit-field {
   flex: 1;
   min-width: 0;
@@ -220,6 +228,14 @@ nav.mode {
   gap: 4px;
 }
 
+/* The full name of who the step is with, under the row of labels. */
+.player-target {
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+  text-transform: none;
+}
+
 .player-step-when {
   margin: 0;
   font-size: 16px;
@@ -244,4 +260,24 @@ nav.mode {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* The ball's panel: its title beside Done, the line of events, and an offer under an event. */
+.ball-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ball-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: center;
+  font-size: 16px;
+  text-transform: none;
+}
+
+.ball-offer p {
+  flex: 1 1 12em;
+  margin: 0;
 }

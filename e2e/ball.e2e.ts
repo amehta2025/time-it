@@ -1,0 +1,141 @@
+import { expect, test, type Page } from '@playwright/test'
+import { collectErrors, open, pointOnPage, press, settled, storedPlay, tapAt, trace } from './support.ts'
+
+/**
+ * Setting the ball in Draw mode (spec §4 "Ball", §10): who gets the snap, handoffs and throws, their times, an event
+ * with a problem and the engine's offer of a better time. On the phone project touch is emulated by Chromium; nothing
+ * here runs on a physical phone.
+ */
+
+test.use({ reducedMotion: 'reduce' })
+
+/** A dive: the quarterback drops, the back runs past him. The handoff at 0.2 s is too early: they have not met. */
+const DIVE = {
+  version: 1, id: 'dive', name: 'Dive', players: [
+    { id: 'QB', team: 'offense', label: 'QB', role: 'QB', start: { x: 0, y: -1 }, actions: [{ do: 'run', path: [{ x: 0, y: -4 }], backpedal: true }] },
+    { id: 'RB', team: 'offense', label: 'RB', role: 'RB', start: { x: 0, y: -7 }, actions: [{ do: 'run', path: [{ x: 0, y: -4.5 }, { x: 0, y: 5 }] }] },
+    { id: 'Z', team: 'offense', label: 'Z', role: 'WR', start: { x: 15, y: -1 }, actions: [{ do: 'run', path: [{ x: 15, y: 12 }] }] },
+    { id: 'LB', team: 'defense', label: 'LB', role: 'LB', start: { x: 0, y: 5 }, actions: [] },
+  ],
+  ball: { events: [{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 0.2 }] },
+}
+
+type Ball = { ball?: { events: { type: string; to: string; at?: number }[] } }
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const events = async (page: Page) => ((await storedPlay(page)) as unknown as Ball).ball?.events
+const lines = (page: Page) => page.getByRole('list', { name: 'Ball events' }).locator('.player-step-line')
+const marks = (page: Page) => page.getByRole('group', { name: 'The ball in time' }).getByRole('slider')
+
+/** Draw mode on `play`, with the ball's panel open. */
+async function ballOf(page: Page, play: unknown, info: Parameters<typeof tapAt>[2]) {
+  await open(page)
+  await page.evaluate((p) => (window as unknown as { timeIt: { load: (p: unknown) => void } }).timeIt.load(p), play)
+  await button(page, 'Draw').click()
+  await settled(page)
+  await press(button(page, 'Ball'), info)
+  await expect(page.getByRole('group', { name: 'The ball', exact: true })).toBeVisible()
+}
+
+test.describe('the ball', () => {
+  let noErrors: () => void
+  test.beforeEach(({ page }) => {
+    noErrors = collectErrors(page)
+    // Each edit simulates the play again, which software WebGL then draws slowly on the desktop canvas.
+    test.slow()
+  })
+  test.afterEach(() => noErrors())
+
+  test('gives the snap to the player tapped on the page, as one step', async ({ page }, info) => {
+    await ballOf(page, { ...DIVE, ball: undefined }, info)
+    await tapAt(page, await pointOnPage(page, 0, -1, { draw: true }), info)
+    await expect(lines(page)).toHaveText(['Snap to QB'])
+    expect(await events(page)).toEqual([{ type: 'snap', to: 'QB' }])
+    await press(button(page, 'Undo Snap to QB'), info)
+    expect(await events(page)).toBeUndefined()
+  })
+
+  test('adds a handoff once you say who gets it, and moves it by dragging its mark', async ({ page }, info) => {
+    await ballOf(page, { ...DIVE, ball: { events: [{ type: 'snap', to: 'QB' }] } }, info)
+    await press(button(page, 'Add a handoff'), info)
+    // Nothing is stored while it waits for who gets the ball.
+    await expect(button(page, 'Undo')).toBeDisabled()
+    await tapAt(page, await pointOnPage(page, 0, -7, { draw: true }), info)
+    await expect(button(page, "Undo Add QB's handoff to RB")).toBeEnabled()
+    expect(await events(page)).toEqual([{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 1 }])
+
+    // Drag the handoff's mark to the left, earlier in the play: one step, committed when the finger lifts.
+    const mark = marks(page).nth(1)
+    const box = (await mark.boundingBox())!
+    const from = { x: box.x + box.width / 2, y: box.y + box.height - 12 }
+    await trace(page, Array.from({ length: 10 }, (_, i) => ({ x: from.x - i * 4, y: from.y })), info, { hold: 150 })
+    await expect(button(page, /^Undo Move QB's handoff to [\d.]+ s$/)).toBeEnabled()
+    const moved = (await events(page))![1].at!
+    expect(moved).toBeLessThan(1)
+    expect(moved).toBeGreaterThan(0)
+    await press(button(page, /^Undo Move QB's handoff/), info)
+    expect((await events(page))![1].at).toBe(1)
+  })
+
+  test('adds a throw to a player chosen in the panel, and sets when it happens', async ({ page }, info) => {
+    await ballOf(page, { ...DIVE, ball: { events: [{ type: 'snap', to: 'QB' }] } }, info)
+    await press(button(page, 'Add a throw'), info)
+    await press(page.getByRole('group', { name: 'Who he throws to' }).getByRole('button', { name: 'Receiver Z' }), info)
+    await expect(button(page, "Undo Add QB's throw to Z")).toBeEnabled()
+    // The receiver is chosen in ink, underlined: the accent belongs to the selected player alone.
+    const row = page.getByRole('group', { name: 'Who he throws to' })
+    await expect(row.getByRole('button', { pressed: true })).toHaveAccessibleName('Receiver Z')
+    const [chosen, other] = await Promise.all([
+      row.getByRole('button', { pressed: true }).evaluate((e) => getComputedStyle(e).color),
+      row.getByRole('button', { pressed: false }).first().evaluate((e) => getComputedStyle(e).color),
+    ])
+    expect(chosen).toBe(other)
+    const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
+    await expect(when).toHaveValue('1')
+    await when.fill('1.75')
+    await when.press('Enter')
+    await expect(page.locator('.player-step-title')).toHaveText('At 1.75 s, QB throws to Z')
+    await expect(button(page, 'Undo Set when QB throws')).toBeEnabled()
+    expect((await events(page))![1]).toEqual({ type: 'throw', to: 'Z', at: 1.75 })
+  })
+
+  test('marks an event with a problem, in ink, and never drops it', async ({ page }, info) => {
+    await ballOf(page, DIVE, info)
+    await expect(lines(page)).toHaveText(['Snap to QB', 'At 0.2 s, QB hands off to RB'])
+    const flagged = page.locator('.player-flagged')
+    await expect(flagged).toHaveText('At 0.2 s, QB hands off to RB')
+    await expect(page.locator('.player-problem')).toContainText(['QB hands off to RB at 0.2 s, but they are'])
+    // On the line in time too: the handoff's mark is underlined by hand, and in the same ink as the others.
+    await expect(marks(page).nth(1)).toHaveClass(/kit-flagged/)
+    const [bad, good] = await Promise.all([
+      marks(page).nth(1).evaluate((e) => getComputedStyle(e).color),
+      marks(page).nth(0).evaluate((e) => getComputedStyle(e).color),
+    ])
+    expect(bad).toBe(good)
+    expect((await events(page))!).toHaveLength(2)
+
+    // Watch mode's timeline shows it too, marked, instead of leaving it out.
+    await press(button(page, 'Watch'), info)
+    await settled(page)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.kit-mark.kit-flagged')).toHaveText('Handoff')
+  })
+
+  test('offers a better time, changes nothing until tapped, and accepting is one step to undo', async ({ page }, info) => {
+    await ballOf(page, DIVE, info)
+    const offer = page.getByRole('group', { name: 'Suggestion' })
+    await expect(offer).toContainText('Move the handoff to 0.8 s, when QB and RB meet.')
+    expect((await events(page))![1].at).toBe(0.2)
+    await expect(button(page, 'Undo')).toBeDisabled()
+    await press(offer.getByRole('button', { name: 'Move it' }), info)
+    await expect(button(page, "Undo Move QB's handoff to 0.82 s")).toBeEnabled()
+    await expect(page.locator('.player-flagged')).toHaveCount(0)
+    await expect(offer).toHaveCount(0)
+    // One step: a single undo puts the early handoff and its problem back.
+    await press(button(page, "Undo Move QB's handoff to 0.82 s"), info)
+    await expect(button(page, 'Undo')).toBeDisabled()
+    expect((await events(page))![1].at).toBe(0.2)
+    await expect(page.locator('.player-flagged')).toHaveCount(1)
+  })
+})
