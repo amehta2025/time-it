@@ -142,6 +142,7 @@ function visitsInOrder(line: Vec[], waypoints: Vec[]): boolean {
 
 function read(stroke: Stroke, at: Vec, team: Team = 'offense') {
   const result = readStroke(stroke, { at, team })
+  expect(readStroke(stroke, { at, team, attach: 'auto' })).toEqual(result)
   expect(result).not.toBeNull()
   // The attach rule from readStroke: close to him, and not so close to a return that the gesture would collapse.
   const rest = stroke.points.slice(1).map(([x, y]) => p(x, y))
@@ -521,4 +522,77 @@ describe('route-depth suggestion', () => {
     ])
     expect(suggested(play)).toEqual(list)
   })
+})
+
+it('keeps the original paths and route guesses for every automatic route fixture', () => {
+  const results = Object.values(ROUTES).flatMap(({ shape }) => [left, right].map(at => {
+    const stroke = draw(place(shape, at))
+    const { path, route } = readStroke(stroke, { at, team: 'offense', attach: 'auto' })!
+    return { path, route }
+  }))
+  // Captured from main at b5b3911 before the option was added.
+  expect(results).toEqual([
+    {path: [{x: -18.016275131935252, y: 18.959622269053945}], route: {name: 'go'}},
+    {path: [{x: 17.983724868064748, y: 18.959622269053945}], route: {name: 'go'}},
+    {path: [{x: -23.97399946083315, y: 0.471063502994366}], route: {name: 'flat'}},
+    {path: [{x: 24.02600053916685, y: 0.471063502994366}], route: {name: 'flat'}},
+    {path: [{x: -5.9860566992778335, y: 0.9962413621367887}], route: {name: 'drag'}},
+    {path: [{x: 6.0139433007221665, y: 0.9962413621367887}], route: {name: 'drag'}},
+    {path: [{x: -18.037793381372467, y: 0.9954777921782807}, {x: -12.954780235001817, y: 5.95294039726723}], route: {name: 'slant', depth: 1}},
+    {path: [{x: 17.962206618627533, y: 0.9954777921782807}, {x: 13.045219764998183, y: 5.95294039726723}], route: {name: 'slant', depth: 1}},
+    {path: [{x: -18.01280789114535, y: 8.968598085991108}, {x: -23.952517211437225, y: 9.012239249772392}], route: {name: 'out', depth: 9}},
+    {path: [{x: 17.98719210885465, y: 8.968598085991108}, {x: 24.047482788562775, y: 9.012239249772392}], route: {name: 'out', depth: 9}},
+    {path: [{x: -17.99132224409841, y: 10.96524889136199}, {x: -7.979541590437293, y: 10.957784162065945}], route: {name: 'in', depth: 11}},
+    {path: [{x: 18.00867775590159, y: 10.96524889136199}, {x: 8.020458409562707, y: 10.957784162065945}], route: {name: 'in', depth: 11}},
+    {path: [{x: -17.99132224409841, y: 10.96524889136199}, {x: -17.025480741076173, y: 8.99306698308792}], route: {name: 'curl', depth: 11}},
+    {path: [{x: 18.00867775590159, y: 10.96524889136199}, {x: 16.974519258923827, y: 8.99306698308792}], route: {name: 'curl', depth: 11}},
+    {path: [{x: -18.03199087153189, y: 14.018170180008747}, {x: -19.997190661774948, y: 11.537315851566381}], route: {name: 'comeback', depth: 14}},
+    {path: [{x: 17.96800912846811, y: 14.018170180008747}, {x: 20.002809338225052, y: 11.537315851566381}], route: {name: 'comeback', depth: 14}},
+    {path: [{x: -18.01280789114535, y: 8.968598085991108}, {x: -25.003534000273795, y: 15.991801060433499}], route: {name: 'corner', depth: 9}},
+    {path: [{x: 17.98719210885465, y: 8.968598085991108}, {x: 24.996465999726205, y: 15.991801060433499}], route: {name: 'corner', depth: 9}},
+    {path: [{x: -18.01280789114535, y: 8.968598085991108}, {x: -11.003534000273794, y: 15.991801060433499}], route: {name: 'post', depth: 9}},
+    {path: [{x: 17.98719210885465, y: 8.968598085991108}, {x: 10.996465999726206, y: 15.991801060433499}], route: {name: 'post', depth: 9}},
+    {path: [{x: -21.898810235193622, y: 0.8835378034117942}, {x: -23.014773495774715, y: 2.9705523879034446}, {x: -23.046720723807812, y: 17.010810599452817}], route: {name: 'wheel'}},
+    {path: [{x: 22.0191641473677, y: 1.0260040196822957}, {x: 23.03708177818917, y: 3.1193832913309616}, {x: 22.953279276192188, y: 17.010810599452817}], route: {name: 'wheel'}},
+  ])
+})
+
+it.each([
+  ['auto', 2.5, true], ['never', 1, true], ['auto', 1, false],
+] as const)('%s attachment at %s yd respects the drawn start and keeps the raw samples', (attach, x, keep) => {
+  const at = p(0, 0)
+  const stroke: Stroke = { points: [[x, 0, 0], [0, 5, 0.4], [0, 10, 1]] }
+  const before = structuredClone(stroke)
+  const result = readStroke(stroke, { at, team: 'offense', attach })
+  expect(result?.path).toEqual(keep ? [p(x, 0), p(0, 5), p(0, 10)] : [p(0, 10)])
+  expect(parsePlay(onePlayer(at, result!.path)).ok).toBe(true)
+  expect(stroke).toEqual(before)
+})
+
+it.each(['go', 'out', 'in'] as const)('translates every dense %s sample before recognition', name => {
+  const at = p(-10, -1)
+  const origin = draw(place(ROUTES[name].shape, at), { noise: 0 })
+  const reference = readStroke(origin, { at, team: 'offense' })!
+  expect(reference.route?.name).toBe(name)
+  for (const x of [2.5, 4, 4.001, 15]) {
+    const stroke: Stroke = { points: origin.points.map(([u, v, t]) => [u + x, v, t]) }
+    const raw = structuredClone(stroke)
+    const read = readStroke(stroke, { at, team: 'offense', attach: 'always' })!
+    if (x <= 4) {
+      expect(read).toEqual({ ...reference, shift: p(-x, 0), reached: true })
+    } else {
+      expect(read).toEqual(readStroke(stroke, { at, team: 'offense', attach: 'never' }))
+      expect(read).toMatchObject({ reached: false, shift: p(0, 0) })
+      expect(read.path[0]).toEqual(p(at.x + x, at.y))
+    }
+    expect(parsePlay(onePlayer(at, read.path)).ok).toBe(true)
+    expect(stroke).toEqual(raw)
+  }
+})
+
+it('applies the same translation to the end even when drawn back to the player', () => {
+  const from = { at: p(0, 0), team: 'offense', attach: 'always' } as const
+  expect(readStroke({ points: [[2.5, 0, 0], [0, 0, 1]] }, from)?.path).toEqual([p(-2.5, 0)])
+  expect(readStroke({ points: [[2.5, 0, 0], [2, 0, 1]] }, from)).toBeNull()
+  expect(() => readStroke({ points: [] }, { ...from, attach: 'sometimes' as 'auto' })).toThrow(RangeError)
 })

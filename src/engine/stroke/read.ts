@@ -6,6 +6,9 @@ import { recognize } from './recognize'
 export const STROKE_TOLERANCE = 0.5
 /** A stroke that begins this close to the player starts from the player. */
 export const ATTACH_REACH = 1.5
+/** A pen handle can sit farther from the line than an ordinary touch. */
+export const ALWAYS_REACH = 4
+export type Attach = 'auto' | 'always' | 'never'
 /** A stroke shorter than this is a tap. */
 export const TAP_LENGTH = 1
 /**
@@ -19,14 +22,12 @@ const MOST_POINTS = 200
 /**
  * Turns a raw stroke into the path a player runs, and guesses which route it is.
  *
- * - A tap (a stroke under `TAP_LENGTH` long) returns `null`. Nothing else does.
- * - A stroke that begins within `ATTACH_REACH` of the player is treated as starting from him, unless that would
- *   shrink the gesture below `TAP_LENGTH` (a short stroke drawn back to him keeps its drawn start). An attached
- *   path leaves out his own spot, because a run starts from wherever he is.
- * - Jitter and redundant points are removed. Walked from start to end, the path stays within `STROKE_TOLERANCE` of
- *   the stroke walked the same way (a Fréchet distance), with the stroke's first point moved onto the player when it
- *   attaches. So a stroke that doubles back keeps its way back. Nothing moves further than that: the path is never
- *   clamped, trimmed or reshaped to match a route.
+ * - A stroke under TAP_LENGTH returns null. The raw samples never change.
+ * - Auto replaces only the first sample within ATTACH_REACH unless that would collapse the stroke.
+ * - Always moves the entire line by the origin offset within ALWAYS_REACH. Farther away, it keeps
+ *   the drawn start, just like never. Only this translation yields a nonzero shift.
+ * - reached means the path attached and omits its implicit origin. Cleanup preserves the order
+ *   and shape of the resulting line within STROKE_TOLERANCE, including backtracks.
  * - A path that cannot be valid, such as one that leaves the field or needs more than 200 points to stay within
  *   the tolerance, still comes back within the tolerance and is never cut short. `parsePlay` is the gate, and names
  *   the player and the problem.
@@ -34,18 +35,37 @@ const MOST_POINTS = 200
  *
  * The stroke itself is not changed and is not part of the result. The caller stores it as it was drawn.
  */
-export function readStroke(stroke: Stroke, from: { at: Vec; team: Team }): { path: Vec[]; route: Route | null } | null {
+export function readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach }): {
+  path: Vec[]; route: Route | null; shift: Vec; reached: boolean
+} | null {
+  const { at, team, attach = 'auto' } = from
+  if (attach !== 'auto' && attach !== 'always' && attach !== 'never') throw new RangeError('Unknown stroke attachment.')
   const drawn = stroke.points.map(([x, y]) => ({ x, y }))
   if (lengthOf(drawn) < TAP_LENGTH) return null
 
-  const joined = [{ ...from.at }, ...drawn.slice(1)]
-  const attached = distance(drawn[0], from.at) <= ATTACH_REACH && lengthOf(joined) >= TAP_LENGTH
-  const line = attached ? joined : drawn
-  const cleaned = fit(line, MOST_POINTS + (attached ? 1 : 0))
-  const path = attached ? cleaned.slice(1) : cleaned
-
-  const route = from.team === 'offense' ? recognize(attached ? [{ ...from.at }, ...path] : path, from.at) : null
-  return { path, route }
+  let line = drawn
+  let reached = false
+  const shift = { x: 0, y: 0 }
+  const gap = distance(drawn[0], at)
+  if (attach === 'always' && gap <= ALWAYS_REACH) {
+    shift.x = at.x - drawn[0].x
+    shift.y = at.y - drawn[0].y
+    line = drawn.map(({ x, y }) => ({ x: x + shift.x, y: y + shift.y }))
+    line[0] = { ...at }
+    if (lengthOf(line) < TAP_LENGTH) return null
+    reached = true
+  } else if (attach === 'auto' && gap <= ATTACH_REACH) {
+    const joined = [{ ...at }, ...drawn.slice(1)]
+    if (lengthOf(joined) >= TAP_LENGTH) {
+      line = joined
+      reached = true
+    }
+  }
+  const cleaned = fit(line, MOST_POINTS + (reached ? 1 : 0))
+  const path = reached ? cleaned.slice(1) : cleaned
+  if (!path.length) return null
+  const route = team === 'offense' ? recognize(reached ? [{ ...at }, ...path] : path, at) : null
+  return { path, route, shift, reached }
 }
 
 /**

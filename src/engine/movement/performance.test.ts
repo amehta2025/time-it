@@ -76,8 +76,9 @@ function cpuMilliseconds({ user, system }: ReturnType<typeof cpuUsage>) {
 const fixtures = [
   { name: denseRoster.name, make: denseRoster, coldMs: 50 },
   // Full-line contact is a heavier stress case than the spec section 5 workload.
-  // CI at 234ec97 measured a 46.7 ms median, with samples from 45.9 to 49.7 ms.
-  { name: interactions.name, make: interactions, coldMs: 60 },
+  // Across 12 CI jobs the cold medians ranged from 32.884 to 61.804 ms.
+  // Four Windows CPU ticks are about 62.5 ms. Five still exceed this limit.
+  { name: interactions.name, make: interactions, coldMs: 70 },
 ]
 
 it.each(fixtures)('keeps median cold CPU under $coldMs ms across five fresh processes for $name', { timeout: 30_000 }, ({ make: fixture, coldMs }) => {

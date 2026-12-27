@@ -347,6 +347,17 @@ describe('drawRun', () => {
     const kept = far?.ok ? far.play.players[0].actions![1] : null
     expect(kept?.do === 'run' && kept.path).toEqual([{ x: 1.6, y: 10 }, { x: 10, y: 10 }])
 
+    const stroke: Stroke = frozen({ points: [[0, 12.5, 0], [4, 12.5, 0.5], [10, 12.5, 1]] })
+    const forced = drawRun(play, 'X', stroke, undefined, { attach: 'always' })
+    expect(forced?.ok && forced.play.players[0].actions![1]).toEqual({
+      do: 'run', path: [{ x: 10, y: 10 }], stroke,
+    })
+    expect(forced?.ok && parsePlay(forced.play).ok).toBe(true)
+    const drawn = drawRun(play, 'X', { points: [[1, 10, 0], [10, 10, 1]] }, undefined, { attach: 'never' })
+    expect(drawn?.ok && drawn.play.players[0].actions![1]).toMatchObject({
+      path: [{ x: 1, y: 10 }, { x: 10, y: 10 }],
+    })
+
     // The rule itself. Where the next run turns a corner, the engine rounds it and has him short of (0, 10) when
     // the next run begins; the origin is still the end as drawn. With a gap before it, he has stopped there anyway.
     const corner = frozen(addAction(play, 'X', { do: 'run', path: [{ x: 10, y: 10 }] }))
@@ -465,5 +476,48 @@ describe('applyFormation', () => {
   it('touches only the formation team', () => {
     const { play } = edited(p => applyFormation(p, { team: 'defense', spots: [{ label: 'CB', role: 'CB', x: -19, y: 8 }] }), firstOf)
     expect(play.players.filter(p => p.team === 'offense')).toEqual(sample().players.filter(p => p.team === 'offense'))
+  })
+})
+
+describe('explicit attachment at a joined run', () => {
+  const play = frozen(setActions(sample(), 'X', [{ do: 'run', path: [{ x: -10, y: 5 }] }]))
+  it.each(['go', 'out', 'in'])('shifts a dense %s from a handle but keeps distant ink', name => {
+    const dx = name === 'go' ? 0 : name === 'out' ? -6 : 6
+    function stroke(offset: number): Stroke {
+      const points: Stroke['points'] = []
+      for (let i = 0; i <= 80; i++) points.push([-10, 5 + offset + 0.15 * i, i / 100])
+      if (dx) for (let i = 1; i <= 40; i++) points.push([-10 + dx * i / 40, 17 + offset, (80 + i) / 100])
+      return frozen({ points })
+    }
+    const reference = drawRun(play, 'X', stroke(0))
+    expect(reference).toMatchObject({ ok: true, route: { name } })
+    if (!reference?.ok) throw new Error('Missing reference route')
+    for (const offset of [2.5, 15]) {
+      const raw = stroke(offset)
+      const result = drawRun(play, 'X', raw, undefined, { attach: 'always' })
+      if (!result?.ok) throw new Error('Expected a valid joined run')
+      const run = result.play.players[1].actions![1]
+      expect(parsePlay(result.play).ok).toBe(true)
+      expect(run).toMatchObject({ stroke: raw })
+      expect(result.reached).toBe(offset === 2.5)
+      if (result.reached) {
+        expect(result.shift).toEqual({ x: 0, y: -2.5 })
+        expect(result.route).toEqual(reference.route)
+        expect(run).toEqual({ ...reference.play.players[1].actions![1], stroke: raw })
+      } else {
+        expect(result.shift).toEqual({ x: 0, y: 0 })
+        expect(run.do === 'run' && run.path[0]).toEqual({ x: -10, y: 20 })
+      }
+    }
+  })
+
+  it.each(['auto', 'always', 'never'] as const)('retains an unresolved start under %s', attach => {
+    // An open-ended action leaves no usable origin. Only the first sample
+    // is outside the field, so dropping it would hide the path problem.
+    const stroke: Stroke = { points: [[-28, 7, 0], [-20, 12, 1]] }
+    const result = drawRun(frozen(sample()), 'CB', stroke, undefined, { attach })
+    expect(result).toMatchObject({ ok: false, problems: [
+      { player: 'CB', code: 'invalid-field', where: ['players', expect.any(Number), 'actions', 1, 'path', 0, 'x'] },
+    ] })
   })
 })
