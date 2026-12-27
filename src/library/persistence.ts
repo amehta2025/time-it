@@ -3,7 +3,7 @@ import { parsePlay, type Play } from '../engine'
 const CURRENT = 'time-it:current'
 const PREFIX = 'time-it:play:'
 const DAMAGED = 'time-it:damaged'
-const KEPT = 'Could not open your last play. It is kept on this device.'
+const KEPT = 'Your last play could not be opened, so it was kept on this device.'
 const BLOCKED = "Plays can't be saved on this device right now."
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem'>
 type RecordOnDisk = { key: string; json: string; id: string }

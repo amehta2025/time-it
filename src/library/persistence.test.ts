@@ -123,7 +123,7 @@ describe('autosave', () => {
     start().save(play)
     const bad = key()
     data.set(bad, '{')
-    expect(start().problems[0]).toBe('Could not open your last play. It is kept on this device.')
+    expect(start().problems[0]).toBe('Your last play could not be opened, so it was kept on this device.')
     start()
     expect(JSON.parse(data.get('time-it:damaged')!)).toEqual([bad])
     data.set(bad, JSON.stringify(play))
