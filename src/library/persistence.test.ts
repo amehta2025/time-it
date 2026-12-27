@@ -155,6 +155,14 @@ describe('autosave', () => {
     start().save(play)
     const original = key()
     data.set('time-it:damaged', raw)
+    const missing = disk()
+    missing.data.set('time-it:current', original)
+    missing.data.set('time-it:damaged', raw)
+    expect(missing.start().problems).toEqual([
+      'The last saved play could not be found.',
+      'The recovery list was damaged, so a new list was started.',
+    ])
+    expect(missing.start().problems).toEqual(['The last saved play could not be found.'])
     const recovered = start()
     expect(recovered.problems).toEqual(['The recovery list was damaged, so a new list was started.'])
     expect(recovered.play).toEqual(play)

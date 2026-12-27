@@ -31,6 +31,7 @@ export default function App() {
       const historyBefore = useStore.getState().history
       const result = await decodeLink(href)
       if (cancelled || href !== window.location.href) return
+      window.history.replaceState(window.history.state, '', href.split('#')[0])
       if (!result.ok) {
         setLinkProblems(result.problems)
         return
@@ -42,7 +43,6 @@ export default function App() {
       }
       setLinkProblems([])
       useStore.getState().open(result.value)
-      window.history.replaceState(window.history.state, '', href.split('#')[0])
     }
     void openLink()
     window.addEventListener('hashchange', openLink)

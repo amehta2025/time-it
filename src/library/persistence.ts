@@ -49,14 +49,16 @@ function protectedKeys(storage: StorageAccess, damaged?: string, notices?: strin
 /** Startup can index a damaged play, but never writes a play or changes the current pointer. */
 export function autosave(access: () => StorageAccess = () => window.localStorage) {
   let restored: Restore
+  let readable = false
   try {
     restored = read(access())
+    readable = true
   } catch {
     restored = { problems: [BLOCKED] }
   }
   let { record, damaged } = restored
   let index = DAMAGED
-  if (restored.play || damaged || !restored.problems.length) {
+  if (readable) {
     try {
       index = protectedKeys(access(), damaged, restored.problems).key
       // The unreadable list might have protected this key.
