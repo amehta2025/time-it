@@ -17,6 +17,8 @@ if (import.meta.env.VITE_TEST_HOOKS === '1') {
       },
       /** The committed play, read only, so tests can check what an edit stored. */
       play: () => structuredClone(useStore.getState().history.present),
+      /** How many steps there are to undo. */
+      steps: () => useStore.getState().history.past.length,
       /** Where the ink of a run being drawn starts on the page, or `null` when nothing is being drawn. */
       ink: () => {
         const pen = useStore.getState().pen
