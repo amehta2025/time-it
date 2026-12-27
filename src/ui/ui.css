@@ -60,6 +60,7 @@ nav .kit-button {
 /* The switch between Watch and Draw, alone at the top right of the page. */
 nav.mode {
   justify-content: flex-end;
+  gap: 24px;
 }
 
 /*
@@ -285,4 +286,53 @@ nav.mode {
 .ball-offer p {
   flex: 1 1 12em;
   margin: 0;
+}
+
+/* Share: a pen-underlined word, and a plain line under it saying what happened. */
+.share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.share-said {
+  min-height: 20px;
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+  text-transform: none;
+}
+
+.share-said:empty {
+  visibility: hidden;
+}
+
+.share-link {
+  width: min(100%, 22em);
+  font-size: 16px;
+  text-transform: none;
+}
+
+/*
+ * At the top of the Watch page, beside Draw. What happened is said on a line under the top row, at the right, and a
+ * link to copy by hand goes under that; neither moves the row. Both are placed against the top row itself.
+ */
+.share-top .share-said,
+.share-top .share-link {
+  position: absolute;
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  text-align: right;
+}
+
+.share-top .share-said {
+  top: 46px;
+}
+
+.share-top .share-link {
+  top: 72px;
+  width: min(calc(100vw - 24px), 22em);
+  pointer-events: auto;
 }

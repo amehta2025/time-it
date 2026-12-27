@@ -5,6 +5,7 @@ import { PANEL_HEIGHT, useStore } from '../store'
 import { DrawPanel } from './DrawPanel'
 import { BottomPanel, Button, ChoiceRow } from './kit'
 import { nameOf, pickingOrder } from './names'
+import { Share } from './Share'
 import { Timeline } from './Timeline'
 import './ui.css'
 
@@ -53,12 +54,17 @@ function Players() {
   return <ChoiceRow label="Players" choices={choices} chosen={flat ? undefined : selected} onChoose={select} keyboardOnly={flat} />
 }
 
-/** The switch between Watch and Draw, at the top right of the page. */
+/**
+ * The switch between Watch and Draw, at the top right of the page. In Watch, Share sits beside it: up there it never
+ * covers the drawing, which on a wide screen reaches the bottom of the window.
+ */
 function ModeSwitch() {
   const mode = useStore((s) => s.mode)
+  const play = useStore((s) => s.history.present)
   const { draw, watch } = useStore.getState()
   return (
     <nav className="mode">
+      {mode === 'watch' && <Share play={play} className="share-top" />}
       <Button look="link" onClick={mode === 'draw' ? watch : draw}>{mode === 'draw' ? 'Watch' : 'Draw'}</Button>
     </nav>
   )
