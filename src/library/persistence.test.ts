@@ -117,4 +117,59 @@ describe('autosave', () => {
     expect(data.size).toBe(3)
     expect(start().play).toEqual(edit)
   })
+
+  it('indexes a failed restore once and protects the record even if its contents are later repaired', () => {
+    const { start, key, data } = disk()
+    start().save(play)
+    const bad = key()
+    data.set(bad, '{')
+    expect(start().problems[0]).toBe('Could not open your last play. It is kept on this device.')
+    start()
+    expect(JSON.parse(data.get('time-it:damaged')!)).toEqual([bad])
+    data.set(bad, JSON.stringify(play))
+    expect(start().save(edit)).toBeNull()
+    expect(key()).not.toBe(bad)
+    expect(data.get(bad)).toBe(JSON.stringify(play))
+  })
+
+  it('keeps the pointer on the damaged save until indexing succeeds', () => {
+    const { start, key, data, storage } = disk()
+    start().save(play)
+    const bad = key()
+    data.set(bad, '{')
+    const write = storage.setItem
+    storage.setItem = () => { throw new Error('full') }
+    const fallback = start()
+    expect(fallback.problems.join(' ')).toMatch(/recovery/)
+    expect(fallback.save(edit)).toMatch(/could not save/i)
+    expect(key()).toBe(bad)
+    storage.setItem = write
+    expect(fallback.save(edit)).toBeNull()
+    expect(JSON.parse(data.get('time-it:damaged')!)).toEqual([bad])
+    expect(data.get(bad)).toBe('{')
+    expect(start().play).toEqual(edit)
+  })
+
+  it('preserves an unreadable damage index and the original save', () => {
+    const { start, data } = disk()
+    start().save(play)
+    data.set('time-it:damaged', '{')
+    expect(start().save(edit)).toMatch(/could not save/i)
+    expect(data.get('time-it:damaged')).toBe('{')
+    expect(start().play).toEqual(play)
+  })
+
+  it('forks a stale edit even when two tabs originally restored the same play', () => {
+    const { start, data, key } = disk()
+    start().save(play)
+    const a = start(), b = start()
+    a.save({ ...play, name: 'A1' })
+    const first = key()
+    b.save({ ...play, name: 'B1' })
+    const second = key()
+    a.save({ ...play, name: 'A2' })
+    b.save({ ...play, name: 'B2' })
+    expect(JSON.parse(data.get(first)!).name).toBe('A2')
+    expect(JSON.parse(data.get(second)!).name).toBe('B2')
+  })
 })

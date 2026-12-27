@@ -2,11 +2,14 @@ import { parsePlay, type Play } from '../engine'
 
 const CURRENT = 'time-it:current'
 const PREFIX = 'time-it:play:'
+const DAMAGED = 'time-it:damaged'
+const KEPT = 'Could not open your last play. It is kept on this device.'
+const BLOCKED = "Plays can't be saved on this device right now."
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem'>
 type RecordOnDisk = { key: string; json: string; id: string }
-type Restore = { play?: Play; problems: string[] }
+type Restore = { play?: Play; problems: string[]; damaged?: string; record?: RecordOnDisk }
 
-function read(storage: StorageAccess): Restore & { record?: RecordOnDisk } {
+function read(storage: StorageAccess): Restore {
   const key = storage.getItem(CURRENT)
   if (key === null) return { problems: [] }
   const json = key.startsWith(PREFIX) ? storage.getItem(key) : null
@@ -14,23 +17,53 @@ function read(storage: StorageAccess): Restore & { record?: RecordOnDisk } {
 
   try {
     const result = parsePlay(JSON.parse(json))
-    if (!result.ok) return { problems: result.problems.map((problem) => problem.message) }
+    if (!result.ok) return { damaged: key, problems: [KEPT, ...result.problems.map(p => p.message)] }
     return { play: result.play, record: { key, json, id: result.play.id }, problems: [] }
   } catch {
-    return { problems: ['The saved play could not be read. Its original text is still on this device.'] }
+    return { damaged: key, problems: [KEPT, 'The saved play could not be read.'] }
   }
 }
 
-/** One tab's autosave. Startup is read-only, even when the saved play needs repair. */
+// Never replace a damaged index with an empty one. A failed write keeps
+// the old pointer in place until we can record the damaged key.
+function protectedKeys(storage: StorageAccess, damaged?: string): string[] {
+  const keys: unknown = JSON.parse(storage.getItem(DAMAGED) ?? '[]')
+  if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string')) {
+    throw new Error('Cannot read the damaged play list.')
+  }
+  if (damaged && !keys.includes(damaged)) {
+    keys.push(damaged)
+    storage.setItem(DAMAGED, JSON.stringify(keys))
+  }
+  return keys
+}
+
+/** Startup can index a damaged play, but never writes a play or changes the current pointer. */
 export function autosave(access: () => StorageAccess = () => window.localStorage) {
-  let record: RecordOnDisk | undefined
   let restored: Restore
   try {
-    const loaded = read(access())
-    record = loaded.record
-    restored = loaded
+    restored = read(access())
   } catch {
-    restored = { problems: ['This browser blocked access to saved plays.'] }
+    restored = { problems: [BLOCKED] }
+  }
+  let { record, damaged } = restored
+  if (damaged) {
+    try {
+      protectedKeys(access(), damaged)
+      damaged = undefined
+    } catch {
+      restored.problems.push('Could not list this play for recovery. Check browser storage.')
+    }
+  }
+
+  // The browser sends storage events only to other documents. An edit to
+  // the currently loaded record can occur without a pointer change.
+  function watch(notify: () => void) {
+    function changed(event: StorageEvent) {
+      if (event.key === CURRENT || event.key === record?.key) notify()
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
   }
 
   /** Only committed, validated plays enter here. A fresh open may reuse an existing play id. */
@@ -38,15 +71,18 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
     if (opened || record?.id !== play.id) record = undefined
     try {
       const storage = access()
+      const protectedList = protectedKeys(storage, damaged)
+      damaged = undefined
       const json = JSON.stringify(play)
-      // Never write back to an unreadable record or one changed under us by another tab.
-      // A play id is authored data, not permission to replace a previous save.
+      // Never replace another tab's edits, even before its storage event arrives.
       let key: string
-      if (record && storage.getItem(record.key) === record.json) {
+      if (record && !protectedList.includes(record.key) && storage.getItem(record.key) === record.json) {
         key = record.key
       } else {
         key = PREFIX + crypto.getRandomValues(new Uint32Array(4)).join('-')
-        if (storage.getItem(key) !== null) return 'Could not create a new save. Try editing again.'
+        if (protectedList.includes(key) || storage.getItem(key) !== null) {
+          return 'Could not create a new save. Try editing again.'
+        }
       }
 
       const current = storage.getItem(CURRENT)
@@ -60,5 +96,5 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
     }
   }
 
-  return { ...restored, save }
+  return { play: restored.play, problems: restored.problems, save, watch }
 }

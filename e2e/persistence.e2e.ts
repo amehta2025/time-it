@@ -49,10 +49,15 @@ test('shows the saved problem as text and edits a separate copy after a failed r
   })
   await page.reload()
   const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Could not open your last play. It is kept on this device.')
   await expect(alert).toContainText('<b>')
   await expect(alert).toContainText('field')
   await expect(alert.locator('b')).toHaveCount(0)
   expect(await saved(page)).toBe(raw)
+  await press(button(page, 'Draw'), info)
+  await expect(alert).toBeVisible()
+  await press(button(page, 'Watch'), info)
+  await expect(alert).toBeVisible()
   await press(button(page, 'Dismiss'), info)
   await press(button(page, 'Draw'), info)
   await settled(page)
@@ -67,6 +72,7 @@ test('shows the saved problem as text and edits a separate copy after a failed r
   await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
   await expect(label).toHaveValue('W')
   await expect(alert).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('time-it:damaged')!))).toEqual(['time-it:play:bad'])
   expect(await page.evaluate(() => localStorage.getItem('time-it:play:bad'))).toBe(raw)
   check()
 })
@@ -97,6 +103,8 @@ test('a full browser keeps the last good save and reports the failed edit', asyn
   await label.fill('WWW')
   await label.press('Enter')
   await expect(page.getByRole('alert')).toContainText('Could not save')
+  await press(button(page, 'Watch'), info)
+  await expect(button(page, 'Draw')).toBeVisible()
   expect(await saved(page)).toBe(good)
   await page.reload()
   await press(button(page, 'Draw'), info)
@@ -104,4 +112,43 @@ test('a full browser keeps the last good save and reports the failed edit', asyn
   await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
   await expect(label).toHaveValue('W')
   check()
+})
+
+test('two tabs report each switch and keep both edited plays', async ({ page, context }, info) => {
+  const other = await context.newPage()
+  const notice = 'This play was changed in another tab. Your changes here are still saved.'
+  for (const tab of [page, other]) {
+    await open(tab)
+    await press(button(tab, 'Draw'), info)
+    await settled(tab)
+    await tapAt(tab, await spotOnPage(tab, 'X', { draw: true }), info)
+  }
+  async function edit(tab: Page, value: string, peer: Page) {
+    await tab.bringToFront()
+    const label = tab.getByRole('textbox', { name: 'Label' })
+    await label.fill(value)
+    await label.press('Enter')
+    await peer.bringToFront()
+    await expect(peer.getByRole('alert')).toContainText(notice)
+    await press(button(peer, 'Dismiss'), info)
+    return tab.evaluate(() => localStorage.getItem('time-it:current'))
+  }
+  const a = await edit(page, 'A1', other)
+  const b = await edit(other, 'B1', page)
+  expect(a).not.toBe(b)
+  expect(await edit(page, 'A2', other)).toBe(a)
+  expect(await edit(other, 'B2', page)).toBe(b)
+  const records = await page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith('time-it:play:')).map(key => localStorage.getItem(key)))
+  expect(records).toHaveLength(2)
+  expect(records).toEqual(expect.arrayContaining([expect.stringContaining('"A2"'), expect.stringContaining('"B2"')]))
+})
+
+test('blocked storage gives a direct notice even on a first visit', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('Denied', 'SecurityError') },
+  }))
+  await open(page)
+  await expect(page.getByRole('alert')).toContainText("Plays can't be saved on this device right now.")
+  await expect(page.getByRole('alert')).not.toContainText('last play')
 })

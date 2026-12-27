@@ -13,6 +13,8 @@ export default function App() {
   const [problems, setProblems] = useState(session.problems)
   const [failure, setFailure] = useState<string | null>(null)
 
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
+  useEffect(() => session.watch(() => setChangedElsewhere(true)), [])
   useEffect(() => useStore.subscribe(({ history }, previous) => {
     if (history.present === previous.history.present) return
     setFailure(session.save(history.present, !history.past.length && !history.future.length))
@@ -22,16 +24,17 @@ export default function App() {
     <main>
       <Scene />
       <Overlay />
-      {(problems.length > 0 || failure) && (
+      {(problems.length > 0 || failure || changedElsewhere) && (
         <aside role="alert" style={{
-          position: 'fixed', inset: 'max(12px, env(safe-area-inset-top)) 12px auto', zIndex: 100,
+          position: 'fixed', inset: 'calc(60px + env(safe-area-inset-top)) 12px auto', zIndex: 100,
           maxHeight: '40dvh', overflowY: 'auto', overflowWrap: 'anywhere', padding: '8px 16px',
           background: 'var(--paper)', border: '2px solid var(--ink)', font: '20px/1.2 var(--font)',
         }}>
-          {problems.length > 0 && <strong>Could not open your last play.</strong>}
-          {problems.map((message, i) => <div key={i}>{message}</div>)}
+          {problems.length > 0 && <strong>{problems[0]}</strong>}
+          {problems.slice(1).map((message, i) => <div key={i}>{message}</div>)}
           {failure && <div>{failure}</div>}
-          <Button look="link" onClick={() => { setProblems([]); setFailure(null) }}>Dismiss</Button>
+          {changedElsewhere && !failure && <div>This play was changed in another tab. Your changes here are still saved.</div>}
+          <Button look="link" onClick={() => { setProblems([]); setFailure(null); setChangedElsewhere(false) }}>Dismiss</Button>
         </aside>
       )}
     </main>
