@@ -347,6 +347,17 @@ describe('drawRun', () => {
     const kept = far?.ok ? far.play.players[0].actions![1] : null
     expect(kept?.do === 'run' && kept.path).toEqual([{ x: 1.6, y: 10 }, { x: 10, y: 10 }])
 
+    const stroke: Stroke = frozen({ points: [[0, 12.5, 0], [4, 10, 0.5], [10, 10, 1]] })
+    const forced = drawRun(play, 'X', stroke, undefined, { attach: 'always' })
+    expect(forced?.ok && forced.play.players[0].actions![1]).toEqual({
+      do: 'run', path: [{ x: 10, y: 10 }], stroke,
+    })
+    expect(forced?.ok && parsePlay(forced.play).ok).toBe(true)
+    const drawn = drawRun(play, 'X', { points: [[1, 10, 0], [10, 10, 1]] }, undefined, { attach: 'never' })
+    expect(drawn?.ok && drawn.play.players[0].actions![1]).toMatchObject({
+      path: [{ x: 1, y: 10 }, { x: 10, y: 10 }],
+    })
+
     // The rule itself. Where the next run turns a corner, the engine rounds it and has him short of (0, 10) when
     // the next run begins; the origin is still the end as drawn. With a gap before it, he has stopped there anyway.
     const corner = frozen(addAction(play, 'X', { do: 'run', path: [{ x: 10, y: 10 }] }))

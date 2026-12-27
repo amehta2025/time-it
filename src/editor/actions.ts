@@ -1,5 +1,5 @@
 import {
-  ATTACH_REACH, eventsOf, parsePlay, readStroke, stateAt,
+  eventsOf, parsePlay, readStroke, stateAt,
   type Action, type BallEvent, type Play, type Player, type Problem, type Route, type Run, type Stroke, type Vec,
 } from '../engine'
 import { same, settle } from './check'
@@ -112,15 +112,6 @@ export function origin(draft: Play, id: string, index: number): Vec | null {
   return here ? { x: here.x, y: here.y } : null
 }
 
-/**
- * A point just out of `ATTACH_REACH` of the stroke's first point, on the same side of the ball, so `readStroke`
- * keeps the drawn start when where he will be is not known.
- */
-function apart(stroke: Stroke): Vec {
-  const [x, y] = stroke.points[0]
-  return { x: x + (x >= 0 ? 1 : -1) * (ATTACH_REACH + 1), y }
-}
-
 /** What `drawRun` gives back: the edited play and the route it looks like, or the problems that stop the edit. */
 export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false; problems: Problem[] }
 
@@ -131,6 +122,7 @@ export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false;
  *
  * - The stroke starts from him if it begins near where he will be when the run begins, as the engine plays it, after
  *   any earlier follow, block, guard or wait. If that cannot be worked out, the drawn start is kept.
+ * - A pen handle can force attachment with 'always'. Use 'never' to retain the drawn starting point.
  * - A tap returns `null`: there is nothing to draw.
  * - Drawing exactly the run that is already there returns `play` itself.
  * - `route` is only a guess. It is returned for the UI to offer and is never stored here.
@@ -138,7 +130,10 @@ export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false;
  *   off the field, more than 200 points, a run after an open-ended action), nothing changes: the edit is refused
  *   and the problems come back, naming the player.
  */
-export function drawRun(play: Play, id: string, stroke: Stroke, index?: number): Drawn | null {
+export function drawRun(
+  play: Play, id: string, stroke: Stroke, index?: number,
+  options: Pick<Parameters<typeof readStroke>[1], 'attach'> = {},
+): Drawn | null {
   const player = play.players.find(p => p.id === id)
   if (!player) throw new RangeError(`There is no player "${id}" in this play.`)
   const list = listOf(player)
@@ -153,7 +148,8 @@ export function drawRun(play: Play, id: string, stroke: Stroke, index?: number):
 
   // When the run begins does not depend on its path, so a stand-in path finds where he is then.
   const from = origin(withRun([{ x: player.start.x, y: player.start.y }]), id, at)
-  const read = readStroke(stroke, { at: from ?? apart(stroke), team: player.team })
+  const [x, y] = stroke.points[0] ?? []
+  const read = readStroke(stroke, { at: from ?? { x, y }, team: player.team, attach: from ? options.attach : 'never' })
   if (!read) return null
   const next = withRun(read.path)
   // Drawing the same run again changes nothing, and must not add a step to undo.

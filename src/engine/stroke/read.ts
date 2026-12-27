@@ -19,8 +19,9 @@ const MOST_POINTS = 200
 /**
  * Turns a raw stroke into the path a player runs, and guesses which route it is.
  *
- * - A tap (a stroke under `TAP_LENGTH` long) returns `null`. Nothing else does.
- * - A stroke that begins within `ATTACH_REACH` of the player is treated as starting from him, unless that would
+ * - A tap (a stroke under `TAP_LENGTH` long) returns `null`. A forced connection that collapses to one point also returns null.
+ * - With 'always', replace the first sample with the origin even outside reach. With 'never', keep the drawn start.
+ * - By default, a stroke that begins within `ATTACH_REACH` of the player is treated as starting from him, unless that would
  *   shrink the gesture below `TAP_LENGTH` (a short stroke drawn back to him keeps its drawn start). An attached
  *   path leaves out his own spot, because a run starts from wherever he is.
  * - Jitter and redundant points are removed. Walked from start to end, the path stays within `STROKE_TOLERANCE` of
@@ -34,16 +35,18 @@ const MOST_POINTS = 200
  *
  * The stroke itself is not changed and is not part of the result. The caller stores it as it was drawn.
  */
-export function readStroke(stroke: Stroke, from: { at: Vec; team: Team }): { path: Vec[]; route: Route | null } | null {
+export function readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: 'auto' | 'always' | 'never' }): { path: Vec[]; route: Route | null } | null {
   const drawn = stroke.points.map(([x, y]) => ({ x, y }))
   if (lengthOf(drawn) < TAP_LENGTH) return null
 
   const joined = [{ ...from.at }, ...drawn.slice(1)]
-  const attached = distance(drawn[0], from.at) <= ATTACH_REACH && lengthOf(joined) >= TAP_LENGTH
+  const attached = from.attach === 'always' || (from.attach !== 'never' &&
+    distance(drawn[0], from.at) <= ATTACH_REACH && lengthOf(joined) >= TAP_LENGTH)
   const line = attached ? joined : drawn
   const cleaned = fit(line, MOST_POINTS + (attached ? 1 : 0))
   const path = attached ? cleaned.slice(1) : cleaned
 
+  if (!path.length) return null
   const route = from.team === 'offense' ? recognize(attached ? [{ ...from.at }, ...path] : path, from.at) : null
   return { path, route }
 }
