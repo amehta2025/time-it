@@ -446,7 +446,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - Accepting a suggestion commits `suggestion.next` as one step.
 - **Moving a player** (by hand or by applying a formation) carries his run paths by the same offset and shifts `route.depth` by the change in `y`. Raw strokes, guard areas and follow offsets stay as they are. If any moved route would be invalid, the whole edit is refused, naming each affected player; nothing is clamped and nothing is applied partly.
 - **Applying a formation** matches players by label, then role, preferring players already standing on a matching spot. Reapplying the same formation changes nothing.
-- **Drawing a run** starts from where the engine has him when the run begins (after any follow, block, guard or wait). If the run carries straight on from an earlier run, it starts from that run's last drawn point. `drawRun(play, id, stroke, index?, { attach }?)` passes `attach` to `readStroke` and returns `shift` and `reached` with the route guess. If his position at that moment cannot be worked out, the drawn start is kept in every mode, so a problem at the first point stays visible.
+- **Drawing a run** starts from where the engine has him when the run begins (after any follow, block, guard or wait). If the run carries straight on from an earlier run, it starts from that run's last drawn point. `runOrigin(play, id, index?)` gives that starting point (or `null` when an open-ended action comes first), and `drawRun` uses the same function. `drawRun(play, id, stroke, index?, { attach, reach }?)` passes `attach` and `reach` to `readStroke` and returns `shift` and `reached` with the route guess. If his position at that moment cannot be worked out, the drawn start is kept in every mode, so a problem at the first point stays visible.
 
 ## 9. Library
 
@@ -481,7 +481,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 
 - Tap a player: select him. His panel opens.
 - Drag a player: move his start.
-- Drag from the pen handle at the end of a selected player's line: draw his next run.
+- Drag from the pen handle at the end of a selected player's line: draw his next run. The handle sits at his next run's origin, at least 44 px from his mark; a touch inside his mark always moves him. The handle is hidden when his last action is open-ended. The ink is shown from the origin while drawing, and the raw stroke is stored as touched.
 - Tap empty paper: deselect. With nobody selected, a tap on empty paper offers "Add a player here".
 - Two fingers: pan and zoom the page.
 - Undo and redo are always visible in Draw mode.

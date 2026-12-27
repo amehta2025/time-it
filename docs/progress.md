@@ -23,13 +23,13 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T10 | Migration | 5 (after T9) | T2, T9 | merged | — | #30 |
 | T11 | Player placement | 6 | T4, T8, T10 | merged | — | #32 |
 | T12 | Persistence | 6 | T10 | merged | — | #34 |
-| T13 | Drawing | 7 | T6, T11 | in progress | — | — |
+| T13 | Drawing | 7 | T6, T11 | merged | — | #39 |
 | T14 | Files and links | 7 | T12 | merged | — | #42 |
-| T15 | Player panel | 8 | T7, T13 | not started | T13 | — |
+| T15 | Player panel | 8 | T7, T13 | in progress | — | — |
 | T16 | Ball editing | 9 | T5, T15 | not started | T15 | — |
 | T17 | Playbook | 9 | T4, T12, T14 | in progress | — | — |
 | T18 | Sharing | 10 | T14, T17 | not started | T17 | — |
-| T19 | Drawing evaluation | 10 | T6, T13 | not started | T13 | — |
+| T19 | Drawing evaluation | 10 | T6, T13 | not started | Engine agent on T17 | — |
 | T20 | Production hardening | 11 | T1–T19 | not started | All | — |
 
 A task starts when every task it depends on is merged and no in-flight task owns a file it needs (see "Shared files"). Rounds give the planned order and the shared-file owners; a task may start before the rest of the previous round merges if both conditions hold.
@@ -153,6 +153,8 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 - **Folders:** `src/ui/`, `src/store.ts`
 - **Delivers:** the selected player's panel with job, why, action list and per-action options, using progressive disclosure (spec §10).
 - **Note from T3 review:** an action that begins after `MAX_TIME` has `begin = end` beyond the timeline end; clamp it when drawing timeline bars (also applies to T11 and T16).
+- **Also (from T13 review), first:** a store test that the wet-ink shift comes from `runOrigin` (a second run or a timed follow), since every pen test uses a player whose start is his origin; when a player has no pen handle, the panel hint must not say "or draw from the pen". Low: the "where he stands" wording when a timed action precedes his first run; a handle after a timed follow can look like it floats.
+- **Also (from T17):** T17 adds `opened: number` (and possibly `mode: 'playbook'`) to the store in its own commit; whichever merges second rebases.
 - **Acceptance:** every field edit is undoable; `starts-late` and other warnings show on the action they belong to.
 
 ### T16 · Ball editing
@@ -239,3 +241,4 @@ Anything else is escalated to the repo owner.
 - 2026-12-27 · Engine follow-ups merged: #36 (backpedal re-entry test), #37 (full-line cold budget 70 ms on 12-job evidence), #35 (readStroke attach option: 'always' translates a pen-handle stroke to start at the player, capped at 4 yd), #38 (plainer edit messages). Spec §5, §6, §7 and §8 updated.
 - 2026-12-27 · T12 merged (#34, squashed) after two Claude review rounds: the alert no longer covers Draw and Watch, one plain sentence for every restore failure, damaged records indexed and never overwritten, other-tab changes reported. Spec §9 updated. T14 starts, first with the wrong-shaped index fix; T17 notes added.
 - 2026-12-27 · #41 merged (readStroke reach for attach 'always', so the 44 px pen handle works on phones). T14 merged (#42, squashed) after one Claude review: equal round trips through files and links, decompression bombs stop at 256 KB, hostile JSON rejected plainly, opening never overwrites the saved play. One medium (damaged index not reported when the saved play is also missing) moved to T17. T17 starts; T13 in re-review.
+- 2026-12-27 · T13 merged (#39, squashed, CI re-run on top of T14) after two Claude review rounds: a touch inside a player's mark moves him, the pen handle is a full 44 px target with a reach to match (#41), the handle is hidden where a run would be refused, and the wet ink and the run start at the same point (runOrigin in the editor). Two mediums go to T15. T15 starts.
