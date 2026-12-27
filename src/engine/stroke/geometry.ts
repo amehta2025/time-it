@@ -142,8 +142,31 @@ export function simplify(points: readonly Vec[], tolerance: number, most = Infin
 }
 
 /** Window half-widths for the centres `reach` tries, in samples. */
-const WINDOWS = [1, 2, 4, 8, 16, 32]
+export const WINDOWS = [1, 2, 4, 8, 16, 32]
 const BROADEST = [...WINDOWS].reverse()
+
+/** Reuse exactly the same candidate endpoints in the offline shortest-fit check. */
+export function windowCentre(line: readonly Vec[], tolerance: number) {
+  const n = line.length
+  const sumX = new Float64Array(n + 1), sumY = new Float64Array(n + 1)
+  line.forEach((p, i) => {
+    sumX[i + 1] = sumX[i] + p.x
+    sumY[i + 1] = sumY[i] + p.y
+  })
+  // The middle of the drawing around point `k`: the mean of the samples up to `w` places either side, with the two
+  // outermost counted half, so a wobble that swings back and forth from one sample to the next cancels exactly. It
+  // is pulled to within the tolerance of the drawn point if it is farther.
+  const centre = (k: number, w: number): Vec => {
+    const from = k - w, to = k + w
+    if (from < 0 || to >= n) return line[k]
+    const edges = { x: (line[from].x + line[to].x) / 2, y: (line[from].y + line[to].y) / 2 }
+    const mean = { x: (sumX[to + 1] - sumX[from] - edges.x) / (2 * w), y: (sumY[to + 1] - sumY[from] - edges.y) / (2 * w) }
+    const d = distance(mean, line[k])
+    if (d <= tolerance) return mean
+    return { x: line[k].x + ((mean.x - line[k].x) * tolerance) / d, y: line[k].y + ((mean.y - line[k].y) * tolerance) / d }
+  }
+  return centre
+}
 
 /**
  * A line within `tolerance` of `points` in the Fréchet sense, in few points. Keeps the exact first and last point.
@@ -163,23 +186,7 @@ export function reach(points: readonly Vec[], tolerance: number): Vec[] {
   const line = distinct(points)
   const n = line.length
   if (n <= 2) return line
-  const sumX = new Float64Array(n + 1), sumY = new Float64Array(n + 1)
-  line.forEach((p, i) => {
-    sumX[i + 1] = sumX[i] + p.x
-    sumY[i + 1] = sumY[i] + p.y
-  })
-  // The middle of the drawing around point `k`: the mean of the samples up to `w` places either side, with the two
-  // outermost counted half, so a wobble that swings back and forth from one sample to the next cancels exactly. It
-  // is pulled to within the tolerance of the drawn point if it is farther.
-  const centre = (k: number, w: number): Vec => {
-    const from = k - w, to = k + w
-    if (from < 0 || to >= n) return line[k]
-    const edges = { x: (line[from].x + line[to].x) / 2, y: (line[from].y + line[to].y) / 2 }
-    const mean = { x: (sumX[to + 1] - sumX[from] - edges.x) / (2 * w), y: (sumY[to + 1] - sumY[from] - edges.y) / (2 * w) }
-    const d = distance(mean, line[k])
-    if (d <= tolerance) return mean
-    return { x: line[k].x + ((mean.x - line[k].x) * tolerance) / d, y: line[k].y + ((mean.y - line[k].y) * tolerance) / d }
-  }
+  const centre = windowCentre(line, tolerance)
 
   // The middle comes first, narrowest window first: ending on the drawn point of a back-and-forth stroke leaves
   // the next segment no room. The last point is always the drawn one.

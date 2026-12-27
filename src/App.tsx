@@ -5,16 +5,21 @@ import { decodeLink } from './library/transfer'
 import { removePlay, type Entry } from './library/book'
 import { AnimatePresence } from 'motion/react'
 import { Playbook, Unsaved } from './ui/playbook/Playbook'
+import { Capture } from './ui/capture/Capture'
 import { Scene } from './scene/Scene'
 import { useStore } from './store'
 import { Button } from './ui/kit/Button'
 import { Overlay } from './ui/Overlay'
 
 // Restore before the scene first reads the store. Opening the fallback must never trigger a save.
-const session = autosave()
-if (session.play) useStore.getState().open(session.play)
+const session = window.location.hash === '#capture' ? null : autosave()
+if (session?.play) useStore.getState().open(session.play)
 
 export default function App() {
+  return session ? <Notebook session={session} /> : <Capture />
+}
+
+function Notebook({ session }: { session: ReturnType<typeof autosave> }) {
   const [pending, setPending] = useState<Entry>()
   const [proceed, setProceed] = useState<() => void>()
   const [book, setBook] = useState(false)
@@ -27,14 +32,14 @@ export default function App() {
   const [failure, setFailure] = useState<string | null>(null)
 
   const [changedElsewhere, setChangedElsewhere] = useState(false)
-  useEffect(() => session.watch(() => setChangedElsewhere(true)), [])
+  useEffect(() => session.watch(() => setChangedElsewhere(true)), [session])
   useEffect(() => useStore.subscribe(({ history, opened }, previous) => {
     const fresh = opened !== previous.opened
     if (restoring.current || (!fresh && history.present === previous.history.present)) return
     const problem = session.save(history.present, fresh)
     if (!problem) setForgotten(false)
     setFailure(problem)
-  }), [])
+  }), [session])
 
   function guard(action: () => void) {
     if (failure) setProceed(() => action)
