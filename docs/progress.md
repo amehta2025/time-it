@@ -25,11 +25,11 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T12 | Persistence | 6 | T10 | merged | — | #34 |
 | T13 | Drawing | 7 | T6, T11 | merged | — | #39 |
 | T14 | Files and links | 7 | T12 | merged | — | #42 |
-| T15 | Player panel | 8 | T7, T13 | in progress | — | — |
-| T16 | Ball editing | 9 | T5, T15 | not started | T15 | — |
-| T17 | Playbook | 9 | T4, T12, T14 | in progress | — | — |
-| T18 | Sharing | 10 | T14, T17 | not started | T17 | — |
-| T19 | Drawing evaluation | 10 | T6, T13 | not started | Engine agent on T17 | — |
+| T15 | Player panel | 8 | T7, T13 | merged | — | #46 |
+| T16 | Ball editing | 9 | T5, T15 | in progress | — | — |
+| T17 | Playbook | 9 | T4, T12, T14 | merged | — | #45 |
+| T18 | Sharing | 10 | T14, T17 | not started | Frontend agent on T16 | — |
+| T19 | Drawing evaluation | 10 | T6, T13 | in progress | Part 2 needs the owner's real strokes | — |
 | T20 | Production hardening | 11 | T1–T19 | not started | All | — |
 
 A task starts when every task it depends on is merged and no in-flight task owns a file it needs (see "Shared files"). Rounds give the planned order and the shared-file owners; a task may start before the rest of the previous round merges if both conditions hold.
@@ -160,6 +160,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T16 · Ball editing
 - **Folders:** `src/ui/`, `src/scene/`, `src/store.ts`
 - **Delivers:** setting snap, handoff and throw from the timeline and the page; ball problems and suggestions shown.
+- **Also (from T15 review), first:** job and why must not be cut silently by `maxLength` (refuse with the plain message); show stored numbers exactly (up to two decimals), never a rounded value the user did not set; no More for a block. Lows: tell repeated target labels apart, 2-line job and why, a wait needs a number, safer Remove while a step is open, top-aligned Draw body, plainer undo labels.
 - **Acceptance:** an invalid event is visibly marked, never silently dropped; accepting `handoff-timing` is one undo step.
 
 ### T17 · Playbook
@@ -178,6 +179,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 - **Folders:** `src/engine/` (stroke code), test fixtures
 - **Delivers:** a fixed set of at least 100 real strokes captured with T13, labelled; a test that reports tolerance and recognition accuracy; tuning to meet the targets.
 - **Also (from T6):** report how often greedy simplification needs more than 200 points on real strokes when a shorter fit exists; if it happens on any real stroke, make the simplifier find it.
+- **Real strokes (owner decision, 2026-12-27):** the repo owner draws about 108 prompted strokes on a real phone through a hidden `#capture` screen that never touches saved plays. Part 1 builds the harness, the capture screen and a synthetic set (always labelled synthetic); part 2 adds the owner's strokes, and only those count toward acceptance.
 - **Acceptance:** 100 % of strokes within the §7 tolerance; at least 90 % of labelled strokes recognised as their labelled route, and no defense stroke named.
 
 ### T20 · Production hardening
@@ -242,3 +244,5 @@ Anything else is escalated to the repo owner.
 - 2026-12-27 · T12 merged (#34, squashed) after two Claude review rounds: the alert no longer covers Draw and Watch, one plain sentence for every restore failure, damaged records indexed and never overwritten, other-tab changes reported. Spec §9 updated. T14 starts, first with the wrong-shaped index fix; T17 notes added.
 - 2026-12-27 · #41 merged (readStroke reach for attach 'always', so the 44 px pen handle works on phones). T14 merged (#42, squashed) after one Claude review: equal round trips through files and links, decompression bombs stop at 256 KB, hostile JSON rejected plainly, opening never overwrites the saved play. One medium (damaged index not reported when the saved play is also missing) moved to T17. T17 starts; T13 in re-review.
 - 2026-12-27 · T13 merged (#39, squashed, CI re-run on top of T14) after two Claude review rounds: a touch inside a player's mark moves him, the pen handle is a full 44 px target with a reach to match (#41), the handle is hidden where a run would be refused, and the wet ink and the run start at the same point (runOrigin in the editor). Two mediums go to T15. T15 starts.
+- 2026-12-27 · T15 merged (#46, squashed) after one Claude review (Codex hit its limit): every field edit one undo step, warnings on their step in ink, a duration brings the pen back; three intermittent browser tests fixed at their cause. Three mediums go first in T16. T16 starts.
+- 2026-12-27 · T17 merged (#45, squashed, rebased on T15 and green on the first run) after three Claude review rounds: unsaved changes never replaced without asking, rename is an undoable edit, delete has undo, other tabs are told only when their own play changes, a full storage cannot block opening. T19 part 1 starts; the owner will draw the real strokes.
