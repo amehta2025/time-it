@@ -68,6 +68,7 @@ function StepOptions({ play, player, index, action }: { play: Play; player: Play
         field('for', 'How long, in seconds (empty: to the end)', action.for, 'Set how long', seconds)}
       {action.do === 'follow' && (
         <ChoiceRow
+          ink
           label="Who he follows"
           choices={[...others.map((p) => ({ value: p.id, text: p.label, label: nameOf(play, p) })), { value: 'ball', text: 'Ball', label: 'The ball' }]}
           chosen={action.target}
@@ -76,6 +77,7 @@ function StepOptions({ play, player, index, action }: { play: Play; player: Play
       )}
       {action.do === 'block' && (
         <ChoiceRow
+          ink
           label="Who he blocks"
           choices={[
             { value: '', text: 'Any', label: 'Whoever comes' },

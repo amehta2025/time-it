@@ -22,14 +22,16 @@ export interface ChoiceRowProps<T extends string> {
   onChoose: (value: T) => void
   /** Hide the row unless a keyboard is moving through it. */
   keyboardOnly?: boolean
+  /** Draw the chosen one in ink, underlined, instead of the accent, for a row that is not choosing whose view it is. */
+  ink?: boolean
 }
 
 /**
- * A row of short toggle buttons, every one at least 44 px each way. The chosen one is pressed and drawn in the
- * accent. A row with more than fits scrolls sideways and keeps the chosen one in view. The row is one stop for the
+ * A row of short toggle buttons, every one at least 44 px each way. The chosen one is pressed and underlined, drawn in
+ * the accent, or in ink with `ink`. A row with more than fits scrolls sideways and keeps the chosen one in view. The row is one stop for the
  * Tab key; the arrow keys, Home and End move along it.
  */
-export function ChoiceRow<T extends string>({ label, choices, chosen, onChoose, keyboardOnly = false }: ChoiceRowProps<T>) {
+export function ChoiceRow<T extends string>({ label, choices, chosen, onChoose, keyboardOnly = false, ink = false }: ChoiceRowProps<T>) {
   const row = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(TARGET)
   const [focus, setFocus] = useState<T | undefined>(undefined)
@@ -66,7 +68,7 @@ export function ChoiceRow<T extends string>({ label, choices, chosen, onChoose, 
   return (
     <div
       ref={row}
-      className={keyboardOnly ? 'kit-choices kit-keyboard-only' : 'kit-choices'}
+      className={['kit-choices', keyboardOnly && 'kit-keyboard-only', ink && 'kit-ink'].filter(Boolean).join(' ')}
       role="group"
       aria-label={label}
       onKeyDown={move}

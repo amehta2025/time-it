@@ -82,6 +82,14 @@ test.describe('the ball', () => {
     await press(button(page, 'Add a throw'), info)
     await press(page.getByRole('group', { name: 'Who he throws to' }).getByRole('button', { name: 'Receiver Z' }), info)
     await expect(button(page, "Undo Add QB's throw to Z")).toBeEnabled()
+    // The receiver is chosen in ink, underlined: the accent belongs to the selected player alone.
+    const row = page.getByRole('group', { name: 'Who he throws to' })
+    await expect(row.getByRole('button', { pressed: true })).toHaveAccessibleName('Receiver Z')
+    const [chosen, other] = await Promise.all([
+      row.getByRole('button', { pressed: true }).evaluate((e) => getComputedStyle(e).color),
+      row.getByRole('button', { pressed: false }).first().evaluate((e) => getComputedStyle(e).color),
+    ])
+    expect(chosen).toBe(other)
     const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
     await expect(when).toHaveValue('1')
     await when.fill('1.75')

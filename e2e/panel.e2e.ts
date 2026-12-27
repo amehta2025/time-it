@@ -69,6 +69,13 @@ test.describe('the player panel', () => {
     await expect(page.getByRole('group', { name: 'Who he blocks' })).toBeVisible()
     // Dagger has two DEs, both labelled DE: who he blocks is said in full under the row, so they are told apart.
     await expect(page.locator('.player-target')).toHaveText('Left defensive end')
+    // Chosen in ink, underlined: the accent belongs to the selected player alone.
+    const row = page.getByRole('group', { name: 'Who he blocks' })
+    const [chosen, other] = await Promise.all([
+      row.getByRole('button', { pressed: true }).evaluate((e) => getComputedStyle(e).color),
+      row.getByRole('button', { pressed: false }).first().evaluate((e) => getComputedStyle(e).color),
+    ])
+    expect(chosen).toBe(other)
     // A block has no rare options, so no More; and while a step is open, only the step's Remove shows.
     await expect(button(page, 'More')).toHaveCount(0)
     await expect(button(page, 'Remove')).toHaveCount(0)

@@ -85,6 +85,11 @@
   text-underline-offset: 5px;
 }
 
+/* Chosen in ink: the same underline, no accent. The accent belongs to the selected player alone. */
+.kit-choices.kit-ink .kit-button[aria-pressed='true'] {
+  color: inherit;
+}
+
 /* Out of sight, but still there for keyboards and screen readers. Shown while one of them has focus. */
 .kit-choices.kit-keyboard-only {
   position: absolute;

@@ -21,7 +21,7 @@ function Who({ play, type, giver, chosen, onChoose }: { play: Play; type: BallEv
   const target = play.players.find((p) => p.id === chosen)
   return (
     <>
-      <ChoiceRow label={label} choices={receivers(play, type, giver).map((p) => ({ value: p.id, text: p.label, label: nameOf(play, p) }))} chosen={chosen} onChoose={onChoose} />
+      <ChoiceRow label={label} choices={receivers(play, type, giver).map((p) => ({ value: p.id, text: p.label, label: nameOf(play, p) }))} chosen={chosen} onChoose={onChoose} ink />
       {target && <p className="player-target">{nameOf(play, target)}</p>}
     </>
   )
