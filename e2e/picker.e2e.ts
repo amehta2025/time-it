@@ -35,6 +35,9 @@ async function watch(page: Page, count: number) {
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Page' })).toBeVisible()
+  // Measure the panel where it rests. While it slides in it sits a fraction of a pixel off, and a 44 px box measured
+  // there can come out at 43.99994 px: a rounding of its edges on screen, not of its size.
+  await expect(page.getByRole('region', { name: 'Job and timeline' })).toHaveCSS('transform', 'none')
 }
 
 /** How much of each button the row shows, from 0 to 1, read from the screen. */
