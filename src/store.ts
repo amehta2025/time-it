@@ -106,6 +106,7 @@ export interface State {
   seek: (t: number) => void
   /** Moves the clock forward by a slice of real time. */
   tick: (seconds: number) => void
+  opened: number
   /** Opens `play` with a fresh history, on the page in Watch mode. */
   open: (play: Play) => void
   /** Goes to Draw mode: the flat page, the clock stopped at the snap. */
@@ -327,7 +328,9 @@ export const useStore = create<State>()((set, get) => {
         if (t > 0) return { t }
         return s.view === 'page' ? { t: 0, clock: 'stopped' } : { t: BEFORE_SNAP, clock: 'playing' }
       }),
+    opened: 0,
     open: (next) => set({
+      opened: get().opened + 1,
       play: next, history: historyOf(next), undoing: null, redoing: null, selected: firstPick(next),
       mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null,
     }),
