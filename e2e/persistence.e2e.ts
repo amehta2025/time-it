@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, drag, open, press, settled, spotOnPage, tapAt } from '../../e2e/support.ts'
+import { collectErrors, drag, open, press, settled, spotOnPage, tapAt } from './support.ts'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const saved = (page: Page) => page.evaluate(() => localStorage.getItem(localStorage.getItem('time-it:current')!)!)
