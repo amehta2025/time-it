@@ -527,7 +527,8 @@ describe('route-depth suggestion', () => {
 it('keeps the original paths and route guesses for every automatic route fixture', () => {
   const results = Object.values(ROUTES).flatMap(({ shape }) => [left, right].map(at => {
     const stroke = draw(place(shape, at))
-    return readStroke(stroke, { at, team: 'offense', attach: 'auto' })
+    const { path, route } = readStroke(stroke, { at, team: 'offense', attach: 'auto' })!
+    return { path, route }
   }))
   // Captured from main at b5b3911 before the option was added.
   expect(results).toEqual([
@@ -557,7 +558,7 @@ it('keeps the original paths and route guesses for every automatic route fixture
 })
 
 it.each([
-  ['auto', 2.5, true], ['always', 2.5, false], ['never', 1, true], ['auto', 1, false],
+  ['auto', 2.5, true], ['never', 1, true], ['auto', 1, false],
 ] as const)('%s attachment at %s yd respects the drawn start and keeps the raw samples', (attach, x, keep) => {
   const at = p(0, 0)
   const stroke: Stroke = { points: [[x, 0, 0], [0, 5, 0.4], [0, 10, 1]] }
@@ -568,7 +569,30 @@ it.each([
   expect(stroke).toEqual(before)
 })
 
-it('does not produce an empty run when forced attachment collapses a stroke', () => {
-  const stroke: Stroke = { points: [[2.5, 0, 0], [0, 0, 1]] }
-  expect(readStroke(stroke, { at: p(0, 0), team: 'offense', attach: 'always' })).toBeNull()
+it.each(['go', 'out', 'in'] as const)('translates every dense %s sample before recognition', name => {
+  const at = p(-10, -1)
+  const origin = draw(place(ROUTES[name].shape, at), { noise: 0 })
+  const reference = readStroke(origin, { at, team: 'offense' })!
+  expect(reference.route?.name).toBe(name)
+  for (const x of [2.5, 4, 4.001, 15]) {
+    const stroke: Stroke = { points: origin.points.map(([u, v, t]) => [u + x, v, t]) }
+    const raw = structuredClone(stroke)
+    const read = readStroke(stroke, { at, team: 'offense', attach: 'always' })!
+    if (x <= 4) {
+      expect(read).toEqual({ ...reference, shift: p(-x, 0), reached: true })
+    } else {
+      expect(read).toEqual(readStroke(stroke, { at, team: 'offense', attach: 'never' }))
+      expect(read).toMatchObject({ reached: false, shift: p(0, 0) })
+      expect(read.path[0]).toEqual(p(at.x + x, at.y))
+    }
+    expect(parsePlay(onePlayer(at, read.path)).ok).toBe(true)
+    expect(stroke).toEqual(raw)
+  }
+})
+
+it('applies the same translation to the end even when drawn back to the player', () => {
+  const from = { at: p(0, 0), team: 'offense', attach: 'always' } as const
+  expect(readStroke({ points: [[2.5, 0, 0], [0, 0, 1]] }, from)?.path).toEqual([p(-2.5, 0)])
+  expect(readStroke({ points: [[2.5, 0, 0], [2, 0, 1]] }, from)).toBeNull()
+  expect(() => readStroke({ points: [] }, { ...from, attach: 'sometimes' as 'auto' })).toThrow(RangeError)
 })

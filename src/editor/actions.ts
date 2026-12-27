@@ -1,6 +1,6 @@
 import {
   eventsOf, parsePlay, readStroke, stateAt,
-  type Action, type BallEvent, type Play, type Player, type Problem, type Route, type Run, type Stroke, type Vec,
+  type Action, type Attach, type BallEvent, type Play, type Player, type Problem, type Route, type Run, type Stroke, type Vec,
 } from '../engine'
 import { same, settle } from './check'
 import { withPlayer } from './players'
@@ -113,7 +113,7 @@ export function origin(draft: Play, id: string, index: number): Vec | null {
 }
 
 /** What `drawRun` gives back: the edited play and the route it looks like, or the problems that stop the edit. */
-export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false; problems: Problem[] }
+export type Drawn = { ok: true; play: Play; route: Route | null; shift: Vec; reached: boolean } | { ok: false; problems: Problem[] }
 
 /**
  * Turns a stroke drawn for player `id` into a run, through `readStroke`. With `index`, the stroke replaces the path
@@ -122,7 +122,7 @@ export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false;
  *
  * - The stroke starts from him if it begins near where he will be when the run begins, as the engine plays it, after
  *   any earlier follow, block, guard or wait. If that cannot be worked out, the drawn start is kept.
- * - A pen handle can force attachment with 'always'. Use 'never' to retain the drawn starting point.
+ * - A pen handle can shift the line within four yards with 'always'. Use 'never' to retain the drawn starting point.
  * - A tap returns `null`: there is nothing to draw.
  * - Drawing exactly the run that is already there returns `play` itself.
  * - `route` is only a guess. It is returned for the UI to offer and is never stored here.
@@ -132,7 +132,7 @@ export type Drawn = { ok: true; play: Play; route: Route | null } | { ok: false;
  */
 export function drawRun(
   play: Play, id: string, stroke: Stroke, index?: number,
-  options: Pick<Parameters<typeof readStroke>[1], 'attach'> = {},
+  options: { attach?: Attach } = {},
 ): Drawn | null {
   const player = play.players.find(p => p.id === id)
   if (!player) throw new RangeError(`There is no player "${id}" in this play.`)
@@ -151,10 +151,11 @@ export function drawRun(
   const [x, y] = stroke.points[0] ?? []
   const read = readStroke(stroke, { at: from ?? { x, y }, team: player.team, attach: from ? options.attach : 'never' })
   if (!read) return null
-  const next = withRun(read.path)
+  const { path, ...details } = read
+  const next = withRun(path)
   // Drawing the same run again changes nothing, and must not add a step to undo.
-  if (same(play, next)) return { ok: true, play, route: read.route }
+  if (same(play, next)) return { ok: true, play, ...details }
   const parsed = parsePlay(next)
   if (!parsed.ok) return { ok: false, problems: parsed.problems }
-  return { ok: true, play: next, route: read.route }
+  return { ok: true, play: next, ...details }
 }
