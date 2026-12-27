@@ -102,7 +102,8 @@ test.describe('drawing with the pen', () => {
 
   test('turning the guess down stores nothing', async ({ page }, info) => {
     await withF(page, info)
-    await trace(page, await upField(page), info)
+    // The finger rests before it lifts, so the tap on No that follows is not taken for stopping a fling.
+    await trace(page, await upField(page), info, { hold: 150 })
     await expect(button(page, 'No')).toBeVisible()
     await press(button(page, 'No'), info)
     await expect(button(page, 'Name it')).toHaveCount(0)
@@ -112,7 +113,7 @@ test.describe('drawing with the pen', () => {
 
   test('the pen draws his next run on from the end of his line', async ({ page }, info) => {
     await withF(page, info)
-    await trace(page, await upField(page), info)
+    await trace(page, await upField(page), info, { hold: 150 })
     await press(button(page, 'No'), info)
     await settled(page)
     // His run ends near (6.4, 30). The pen sits a gap past it, further up: draw a cut to the right from there.
@@ -189,7 +190,8 @@ test.describe('drawing with the pen', () => {
     for (const up of [0, 6, 10, 14, 20]) {
       const before = await steps()
       const from = { x: f.x, y: f.y - up }
-      await trace(page, Array.from({ length: 8 }, (_, i) => ({ x: from.x + i * 4, y: from.y })), info)
+      // Placed, not flung: the finger rests before it lifts, or Chromium drops the tap on Undo that follows.
+      await trace(page, Array.from({ length: 8 }, (_, i) => ({ x: from.x + i * 4, y: from.y })), info, { hold: 150 })
       await expect.poll(async () => (await start()).start.x, { message: `a drag ${up} px above his centre` }).toBeGreaterThan(6.5)
       expect((await start()).actions).toBeNull()
       // One drag, one step.

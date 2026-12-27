@@ -93,7 +93,8 @@ test.describe('the player panel', () => {
     const len = Math.hypot(dx, dy)
     const pen = { x: origin.x + (dx / len) * gap, y: origin.y + (dy / len) * gap }
     await settled(page)
-    await trace(page, await Promise.all(Array.from({ length: 21 }, (_, i) => pointOnPage(page, pen.x - i * 0.3, pen.y, { draw: true }))), info)
+    // The finger rests before it lifts, so the tap on Undo that follows is not taken for stopping a fling.
+    await trace(page, await Promise.all(Array.from({ length: 21 }, (_, i) => pointOnPage(page, pen.x - i * 0.3, pen.y, { draw: true }))), info, { hold: 150 })
     await expect(button(page, "Undo Draw LT's run")).toBeEnabled()
     const lt = (await storedPlay(page)).players.find((p) => p.id === 'LT')!
     expect(lt.actions!.map((a) => a.do)).toEqual(['run', 'block', 'run'])

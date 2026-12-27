@@ -80,9 +80,11 @@ export const storedPlay = (page: Page) =>
 
 /**
  * Draws with a finger along `points` (Chromium's touch input, as on a touch screen), or the mouse on a desktop, one
- * move per point.
+ * move per point. With `hold`, the finger rests on the last point that many milliseconds before it lifts, as when
+ * placing something. Lifted at full speed, Chromium takes the touch for a fling, and drops the next tap, which only
+ * stops the fling.
  */
-export async function trace(page: Page, points: { x: number; y: number }[], info: TestInfo) {
+export async function trace(page: Page, points: { x: number; y: number }[], info: TestInfo, { hold = 0 } = {}) {
   const [first, ...rest] = points
   if (touch(info)) {
     const cdp = await page.context().newCDPSession(page)
@@ -90,6 +92,7 @@ export async function trace(page: Page, points: { x: number; y: number }[], info
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1, radiusX: 4, radiusY: 4 }] : [] })
     await finger('touchStart', first)
     for (const p of rest) await finger('touchMove', p)
+    if (hold) await page.waitForTimeout(hold)
     await finger('touchEnd')
     await cdp.detach()
   } else {
