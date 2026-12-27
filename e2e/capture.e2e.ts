@@ -84,6 +84,8 @@ test('capture restores raw ink without reading, changing or indexing saved plays
   const viewport = page.viewportSize()!
   for (const item of exported) {
     expect(item.author).toBe('owner-phone')
+    expect(item.device.secure).toBe(true)
+    expect(item.device.coalesced).toBe(true)
     expect(item.device.pixelsPerYard).toBeCloseTo(Math.min(viewport.width / 50, (viewport.height - 440) / 51))
     expect(item.device.userAgent).toBeTruthy()
     expect(item.device.width).toBeGreaterThan(0)
@@ -99,3 +101,32 @@ test('capture restores raw ink without reading, changing or indexing saved plays
   expect(result.unexpected).toBeNull()
   expect(result.records).toEqual(saved)
 })
+
+for (const secure of [true, false]) {
+  test('requires an explicit choice without full sampling, secure=' + secure, async ({ page }, info) => {
+    await page.addInitScript(isSecure => {
+      if (!isSecure) Object.defineProperty(window, 'isSecureContext', { value: false })
+      else Object.defineProperty(PointerEvent.prototype, 'getCoalescedEvents', { value: undefined })
+    }, secure)
+    await page.setViewportSize({ width: 390, height: 620 })
+    await page.goto('/#capture')
+    await expect(page.getByRole('alert')).toHaveText("This page can't record every touch sample. Open the https:// address instead.")
+    const pen = page.locator('circle[stroke-dasharray]')
+    await expect(pen).toBeVisible()
+    const box = (await pen.boundingBox())!
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const to = { x: from.x - 20, y: from.y - 40 }
+    const stored = () => page.evaluate(() => localStorage.getItem('time-it:capture:v1'))
+    await drag(page, from, to, info)
+    expect(await stored()).toBeNull()
+    await page.reload()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await press(page.getByRole('button', { name: 'Draw anyway' }), info)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await drag(page, from, to, info)
+    await expect(page.getByRole('button', { name: 'Keep' })).toBeEnabled()
+    const device = JSON.parse((await stored())!).draft.device
+    expect(device).toMatchObject({ secure, coalesced: false })
+    expect(device.pixelsPerYard).toBeCloseTo((620 - 440) / 51)
+  })
+}

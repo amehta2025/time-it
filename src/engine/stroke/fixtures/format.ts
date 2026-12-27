@@ -19,14 +19,20 @@ export const fixture = z.strictObject({
     userAgent: z.string(),
     width: z.number().positive(),
     height: z.number().positive(),
+    // Pre-HTTPS exports have no sampling flags. They remain readable but ineligible.
+    secure: z.boolean().optional(),
+    coalesced: z.boolean().optional(),
     pixelsPerYard: z.number().positive().optional(),
   }).optional(),
 })
 export type Fixture = z.infer<typeof fixture>
 
 /** T13 measures the pen gap in yards, with a minimum of one 44 px touch target. */
-export const gap = (scale: number) => Math.max(2.5, 44 / scale)
-export const reachAt = (scale: number) => gap(scale) + 12 / scale
+export const HANDLE_GAP = 2.5
+export const HANDLE_PIXELS = 44
+export const PEN_SLACK = 12
+export const gap = (scale: number) => Math.max(HANDLE_GAP, HANDLE_PIXELS / scale)
+export const reachAt = (scale: number) => gap(scale) + PEN_SLACK / scale
 
 export function randomSource(seed: number) {
   return () => {

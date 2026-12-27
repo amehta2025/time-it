@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { names, reachAt, type Fixture } from '../../engine/stroke/fixtures/format'
-import { append, layout, resume, sequence, type Sample } from './session'
+import { advance, append, layout, resume, sequence, type Sample } from './session'
 
 it('balances the seeded queue by route and side, including defense and free drawings', () => {
   expect(sequence).toHaveLength(108)
@@ -42,4 +42,19 @@ it('resumes a draft or a skipped prompt and rejects corrupt progress', () => {
   expect(resume(JSON.stringify(retry))).toEqual(retry)
   expect(() => resume(JSON.stringify({ ...retry, retry: -1 }))).toThrow()
   expect(() => resume(JSON.stringify({ ...session, draft: { ...sample(2), stroke: { points: [] } } }))).toThrow()
+})
+
+it('skipping during retry visits every later gap before offering another pass', () => {
+  const kept = sequence.map((prompt, i): Fixture | null => [0, 3, 7].includes(i) ? null : {
+    ...prompt, author: 'owner-phone', stroke: { points: [[0, 0, 0], [1, 2, 0.2]] },
+  })
+  const second = advance({ kept, draft: null, retry: 0 }, true)
+  expect(second.retry).toBe(3)
+  const third = advance({ ...second, draft: { ...kept[1]!, ...sequence[3] } }, false)
+  expect(third.retry).toBe(7)
+  const done = advance(third, true)
+  expect(done.retry).toBeUndefined()
+  expect(done.kept[3]).toEqual({ ...kept[1]!, ...sequence[3] })
+  expect(done.kept.filter(f => !f)).toHaveLength(2)
+  expect(kept[3]).toBeNull()
 })

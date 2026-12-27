@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { readStroke } from '../../engine'
 import { Button } from '../kit'
-import { append, captureKey, empty, exportCapture, instructions, layout, resume, sequence, type Sample, type Session } from './session'
+import {
+  advance, append, captureKey, empty, exportCapture, instructions, layout, panelHeight, resume, sequence,
+  type Sample, type Session,
+} from './session'
 import './capture.css'
 
 function load() {
@@ -15,11 +18,15 @@ function load() {
 type Finger = { id: number; since: number; points: Sample[]; x: number; y: number; moved: boolean }
 
 export function Capture() {
+  const secure = window.isSecureContext
+  const coalesced = secure && typeof window.PointerEvent?.prototype.getCoalescedEvents === 'function'
+  const [override, setOverride] = useState(false)
+  const limited = !coalesced
   const [initial] = useState(load)
   const [session, setSession] = useState(initial.session)
   const [notice, setNotice] = useState('')
   const [problem, setProblem] = useState('')
-  const [size, setSize] = useState({ width: innerWidth, height: Math.max(220, innerHeight - 440) })
+  const [size, setSize] = useState({ width: innerWidth, height: Math.max(1, innerHeight - panelHeight) })
   const page = useRef<SVGSVGElement>(null)
   const finger = useRef<Finger | null>(null)
   const [wet, setWet] = useState<Sample[]>([])
@@ -54,13 +61,6 @@ export function Capture() {
     }
   }
 
-  function advance(skip: boolean) {
-    const next = [...kept]
-    if (!skip || session.retry === undefined) next[index] = skip ? null : draft
-    const retry = next.indexOf(null)
-    save({ kept: next, draft: null, retry: session.retry !== undefined && !skip && retry >= 0 ? retry : undefined })
-  }
-
   function cancel() {
     finger.current = null
     setWet([])
@@ -68,7 +68,7 @@ export function Capture() {
 
   function down(e: PointerEvent<SVGSVGElement>) {
     if (finger.current || !e.isPrimary) return cancel()
-    if (!prompt || draft || e.button !== 0) return
+    if (height < 110 || (limited && !override) || !prompt || draft || e.button !== 0) return
     const box = e.currentTarget.getBoundingClientRect()
     const at = { x: e.clientX - box.left, y: e.clientY - box.top }
     if (Math.hypot(at.x - pen.x, at.y - pen.y) >= 44 ||
@@ -107,7 +107,7 @@ export function Capture() {
     }
     save({ ...session, draft: {
       ...prompt, author: 'owner-phone', stroke: raw,
-      device: { userAgent: navigator.userAgent, width: window.screen.width, height: window.screen.height, pixelsPerYard: scale },
+      device: { secure, coalesced, userAgent: navigator.userAgent, width: window.screen.width, height: window.screen.height, pixelsPerYard: scale },
     } })
   }
 
@@ -120,7 +120,7 @@ export function Capture() {
   const defense = prompt?.team === 'defense'
   const warning = initial.blocked ? 'Saved progress is unavailable. Export before leaving.' : problem
 
-  return <main className="capture">
+  return <main className="capture" style={{ gridTemplateRows: 'minmax(1px, 1fr) ' + panelHeight + 'px' }}>
     <svg ref={page} className="capture-sheet" aria-label="Drawing page"
       onPointerDown={down} onPointerMove={e => draw(e)} onPointerUp={e => draw(e, true)}
       onLostPointerCapture={e => { if (finger.current?.id === e.pointerId) cancel() }}
@@ -142,15 +142,19 @@ export function Capture() {
     <section className="capture-panel">
       <div className="capture-count"><span>Drawing practice</span><span>{count} kept</span></div>
       <progress value={kept.length} max={sequence.length} aria-label="Prompts completed" />
-      {prompt ? <>
+      {height < 110 && prompt ? <p role="alert">Turn your phone upright for more drawing space.</p> : limited && !override && prompt ? <>
+        <p role="alert">This page can't record every touch sample. Open the https:// address instead.</p>
+        <p>If you already use HTTPS, try a different browser. These strokes will not count toward the evaluation.</p>
+        <Button look="link" onClick={() => setOverride(true)}>Draw anyway</Button>
+      </> : prompt ? <>
         <p>{index + 1} of {sequence.length} &middot; {prompt.team} &middot; {prompt.origin.x < 0 ? 'left' : 'right'} side</p>
         <h1>{free ? defense ? 'Draw a pursuit' : 'Draw freely' : (['in', 'out'].includes(prompt.label) ? 'Draw an ' : 'Draw a ') + prompt.label + ' route'}</h1>
         <p>{prompt.label === 'none' ? defense ? 'Chase a runner toward the starting line.' : 'Make a doodle with a loop or a zigzag.' : instructions[prompt.label]}</p>
         <p role="status">{notice || (draft ? 'Keep this stroke or draw it again.' : 'Start on the dotted pen. Use one finger.')}</p>
         <div className="capture-actions">
-          <Button look="link" disabled={!!wet.length} onClick={() => advance(true)}>Skip</Button>
+          <Button look="link" disabled={!!wet.length} onClick={() => save(advance(session, true))}>Skip</Button>
           <Button look="link" disabled={!draft} onClick={() => save({ ...session, draft: null })}>Redo</Button>
-          <Button look="link" disabled={!draft} onClick={() => advance(false)}>Keep</Button>
+          <Button look="link" disabled={!draft} onClick={() => save(advance(session, false))}>Keep</Button>
         </div>
       </> : <>
         <h1>{count} strokes kept</h1>

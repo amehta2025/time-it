@@ -42,6 +42,15 @@ export const captureKey = 'time-it:capture:v1'
 export type Session = { retry?: number; kept: (Fixture | null)[]; draft: Fixture | null }
 export const empty: Session = { kept: [], draft: null }
 
+export function advance({ kept, draft, retry }: Session, skip: boolean): Session {
+  const next = [...kept]
+  const index = retry ?? kept.length
+  next[index] = skip ? null : draft
+  // Don't revisit a prompt skipped earlier in this pass until a new pass starts.
+  const later = retry === undefined ? -1 : next.indexOf(null, index + 1)
+  return { kept: next, draft: null, retry: later < 0 ? undefined : later }
+}
+
 export function resume(raw: string | null): Session {
   if (raw === null) return empty
   const { kept, draft, retry } = JSON.parse(raw)
@@ -61,14 +70,17 @@ export function resume(raw: string | null): Session {
 }
 
 // Mirror pagePose and the T13 pen geometry without a camera, scene or mutable play.
+export const content = { width: 50, bottom: -12, top: 39 }
+export const panelHeight = 440
 export function layout(width: number, height: number, prompt: Prompt) {
-  const scale = Math.min(width / 50, height / 51)
-  const screen = (x: number, y: number) => ({ x: width / 2 + x * scale, y: height / 2 + (13.5 - y) * scale })
+  const scale = Math.min(width / content.width, height / (content.top - content.bottom))
+  const middle = (content.top + content.bottom) / 2
+  const screen = (x: number, y: number) => ({ x: width / 2 + x * scale, y: height / 2 + (middle - y) * scale })
   const { x, y } = prompt.origin
   const mark = screen(x, y)
   const pen = screen(x, y + (prompt.team === 'offense' ? 1 : -1) * gap(scale))
   const sample = (at: Vec, seconds: number): Stroke['points'][number] =>
-    [(at.x - width / 2) / scale, 13.5 - (at.y - height / 2) / scale, Math.max(0, seconds)]
+    [(at.x - width / 2) / scale, middle - (at.y - height / 2) / scale, Math.max(0, seconds)]
   return { screen, pen, mark, sample, scale, reach: reachAt(scale) }
 }
 
@@ -80,7 +92,9 @@ export function append(points: Sample[], next: Sample, lifting = false) {
 }
 
 export function exportCapture(kept: Session['kept']) {
-  const blob = new Blob([JSON.stringify(kept.filter(Boolean))], { type: 'application/json' })
+  const blob = new Blob([JSON.stringify(kept.flatMap(item => item ? [{
+    ...item, device: { secure: false, coalesced: false, ...item.device },
+  }] : []))], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = 'owner-phone.json'
