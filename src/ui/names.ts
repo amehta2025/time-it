@@ -1,4 +1,4 @@
-import type { Play, Player, Role, Team } from '../engine'
+import type { Play, Player, Role, Route, RouteName, Team } from '../engine'
 
 /** What each role is called, for screen readers. */
 const ROLES: Record<Role, string> = {
@@ -34,6 +34,26 @@ export function nameOf(play: Play, player: Player): string {
     if (same.length > 1) name += ` ${same.indexOf(player) + 1}`
   }
   return name
+}
+
+/** Each route name, said plainly the way a coach would explain it the first time. */
+const ROUTE_WORDS: Record<RouteName, string> = {
+  go: 'a go, straight down the field',
+  flat: 'a flat, out to the sideline close to the line',
+  drag: 'a drag, across the field close to the line',
+  slant: 'a slant, angling inside',
+  out: 'an out, a cut to the sideline',
+  in: 'an in, a cut to the middle',
+  curl: 'a curl, turning back to the ball',
+  comeback: 'a comeback, turning back toward the sideline',
+  corner: 'a corner, angling to the sideline deep',
+  post: 'a post, angling to the middle deep',
+  wheel: 'a wheel, out to the side then up the field',
+}
+
+/** A recognised route in words: "a post, angling to the middle deep, breaking at 12 yards". */
+export function routeWords(route: Route): string {
+  return route.depth === undefined ? ROUTE_WORDS[route.name] : `${ROUTE_WORDS[route.name]}, breaking at ${route.depth} yards`
 }
 
 /** The players in picking order: offense with the line last, then defense, each in the play's order. */

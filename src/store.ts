@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import {
-  addPlayer, applyFormation, commit, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer, removePlayer, undo,
-  undoLabel, type History,
+  addPlayer, applyFormation, changeAction, commit, drawRun, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer,
+  removePlayer, undo, undoLabel, type History,
 } from './editor'
-import { eventsOf, parsePlay, type Play, type Team, type Vec } from './engine'
+import { ALWAYS_REACH, eventsOf, parsePlay, type Play, type Route, type Stroke, type Team, type Vec } from './engine'
 import type { FormationData } from './plays/formations'
 import { dagger } from './plays/v1/dagger'
 
@@ -21,6 +21,12 @@ export interface Report {
   /** The change was refused, and nothing changed. */
   refused: boolean
 }
+
+/**
+ * How far from the end of his line, in yards, a stroke begun on the pen handle may start and still be drawn on from
+ * there: the engine's reach for `attach: 'always'`.
+ */
+export const PEN_REACH = ALWAYS_REACH
 
 /** A short wait before the snap, so there is time to look around. */
 export const BEFORE_SNAP = -0.8
@@ -47,6 +53,29 @@ export interface State {
   addAt: Vec | null
   /** What the last change did. Undo, redo and any new choice clear it, so it never describes another play. */
   report: Report | null
+  /**
+   * In Draw mode, a run being drawn with the pen: whose it is, and the raw samples so far, in yards and seconds since
+   * the finger went down. Not in history until the finger lifts.
+   */
+  pen: {
+    id: string
+    points: Stroke['points']
+    /**
+     * How far the ink is shown moved, in yards, so that a stroke begun on the pen handle starts at the end of his
+     * line, as his run will. Zero for a stroke the pen began farther than `PEN_REACH` away. The stored stroke is
+     * never moved.
+     */
+    shift: Vec
+    /** The pen began too far from the end of his line to start from it; the run keeps its drawn start. */
+    far: boolean
+  } | null
+  /**
+   * A route name recognition offers for the run just drawn. Only a suggestion: it is stored on the run only if the
+   * user accepts it, and any other change, choice, undo or redo withdraws it.
+   */
+  suggestion: { id: string; action: number; route: Route } | null
+  /** In Draw mode, whether the list of formations is open. Applying one, any choice, undo and redo close it. */
+  listing: boolean
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -94,6 +123,26 @@ export interface State {
   relabel: (id: string, label: string) => void
   /** Lines one team up in `formation`, as one step, and reports how many moved. */
   lineUp: (formation: FormationData) => void
+  /**
+   * Puts the pen down for player `id`'s next run, at the first sample. With `from`, the end of his line where the pen
+   * handle sits, the stroke is drawn on from there: the ink is shown moved by the gap, if the gap is within reach.
+   */
+  penDown: (id: string, sample: [x: number, y: number, t: number], from?: Vec) => void
+  /** Adds samples to the run being drawn, exactly as given. */
+  penMove: (samples: [x: number, y: number, t: number][]) => void
+  /**
+   * Lifts the pen: the stroke, unchanged, becomes his next run through the editor, as one step. A tap draws nothing.
+   * A run the editor refuses changes nothing and is reported. A recognised route is offered, not stored.
+   */
+  penUp: () => void
+  /** Puts the pen away without drawing anything. */
+  penCancel: () => void
+  /** Opens or closes the list of formations. */
+  showFormations: (open: boolean) => void
+  /** Stores the offered route name on the run it was offered for, as one step. */
+  acceptRoute: () => void
+  /** Turns the offered route name down. Nothing is stored. */
+  dismissRoute: () => void
   undo: () => void
   redo: () => void
 }
@@ -153,7 +202,7 @@ export const useStore = create<State>()((set, get) => {
     const s = get()
     try {
       const { play: next, label, after } = make(s.history.present)
-      set({ report: null, ...showing({ ...s, ...after }, commit(s.history, next, label)), ...after })
+      set({ report: null, suggestion: null, ...showing({ ...s, ...after }, commit(s.history, next, label)), ...after })
       return true
     } catch (error) {
       set({ play: s.history.present, report: refusal(error) })
@@ -169,6 +218,9 @@ export const useStore = create<State>()((set, get) => {
     mode: 'watch',
     chosen: null,
     addAt: null,
+    pen: null,
+    suggestion: null,
+    listing: false,
     report: null,
     view: 'page',
     selected: firstPick(play),
@@ -206,10 +258,61 @@ export const useStore = create<State>()((set, get) => {
       play: next, history: historyOf(next), undoing: null, redoing: null, selected: firstPick(next),
       mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null, report: null,
     }),
-    draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null }),
-    watch: () => set((s) => ({ mode: 'watch', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, play: s.history.present })),
-    choose: (id) => set({ chosen: id, addAt: null, report: null }),
-    offerAdd: (at) => set({ addAt: at, chosen: null, report: null }),
+    draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false }),
+    watch: () => set((s) => ({
+      mode: 'watch', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null,
+      listing: false, play: s.history.present,
+    })),
+    choose: (id) => set((s) => ({ chosen: id, addAt: null, report: null, listing: false, suggestion: s.suggestion?.id === id ? s.suggestion : null })),
+    offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false }),
+    showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null }),
+    penDown: (id, sample, from) => {
+      const gap = from ? { x: from.x - sample[0], y: from.y - sample[1] } : { x: 0, y: 0 }
+      const far = Math.hypot(gap.x, gap.y) > PEN_REACH
+      set({ pen: { id, points: [sample], shift: far ? { x: 0, y: 0 } : gap, far }, report: null, suggestion: null })
+    },
+    penMove: (samples) => set((s) => (s.pen ? { pen: { ...s.pen, points: [...s.pen.points, ...samples] } } : {})),
+    penCancel: () => set({ pen: null }),
+    penUp: () => {
+      const { pen, history } = get()
+      if (!pen) return
+      set({ pen: null })
+      if (pen.points.length < 2) return
+      const stroke: Stroke = { points: pen.points }
+      const label = labelOf(history.present, pen.id)
+      try {
+        // Begun on the pen handle: the engine moves the whole line onto where he is, keeping its shape.
+        const drawn = drawRun(history.present, pen.id, stroke, undefined, { attach: 'always' })
+        // A tap with the pen draws nothing.
+        if (!drawn) return
+        if (!drawn.ok) {
+          set({ report: refusal(new EditError(drawn.problems)) })
+          return
+        }
+        const action = (drawn.play.players.find((p) => p.id === pen.id)?.actions?.length ?? 1) - 1
+        // Begun too far from the end of his line, the run keeps its drawn start, and the panel says so.
+        const report = !drawn.reached
+          ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${PEN_REACH} yards from the end of his line.`, details: [], refused: false }
+          : null
+        set((s) => ({
+          ...showing(s, commit(s.history, drawn.play, `Draw ${label}'s run`)), report,
+          suggestion: drawn.route && !report ? { id: pen.id, action, route: drawn.route } : null,
+        }))
+      } catch (error) {
+        set({ report: refusal(error) })
+      }
+    },
+    acceptRoute: () => {
+      const offered = get().suggestion
+      if (!offered) return
+      const named = change((present) => {
+        const run = present.players.find((p) => p.id === offered.id)?.actions?.[offered.action]
+        if (run?.do !== 'run') throw new RangeError('The run this name was offered for is gone.')
+        return { play: changeAction(present, offered.id, offered.action, { ...run, route: offered.route }), label: `Name ${labelOf(present, offered.id)}'s route` }
+      })
+      if (named) set({ suggestion: null })
+    },
+    dismissRoute: () => set({ suggestion: null }),
     drag: (id, to) =>
       set((s) => {
         try {
@@ -245,10 +348,10 @@ export const useStore = create<State>()((set, get) => {
         const result = applyFormation(present, formation)
         const details = result.unplaced.length ? [`${result.unplaced.length} with no spot stayed where they were.`] : []
         const summary = `${formation.name}: ${result.moved.length} moved, ${result.added.length} added.`
-        return { play: result.play, label: `Line up in ${formation.name}`, after: { report: { summary, details, refused: false } } }
+        return { play: result.play, label: `Line up in ${formation.name}`, after: { report: { summary, details, refused: false }, listing: false } }
       })
     },
-    undo: () => set((s) => ({ ...showing(s, undo(s.history)), report: null })),
-    redo: () => set((s) => ({ ...showing(s, redo(s.history)), report: null })),
+    undo: () => set((s) => ({ ...showing(s, undo(s.history)), report: null, suggestion: null, listing: false })),
+    redo: () => set((s) => ({ ...showing(s, redo(s.history)), report: null, suggestion: null, listing: false })),
   }
 })

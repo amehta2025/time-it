@@ -10,7 +10,9 @@ const sources = import.meta.glob(['./scene/**/*.{ts,tsx}', './ui/**/*.{ts,tsx}',
 /** The top-level parts of src/ a file imports, such as "engine" or "store", read from its import lines. */
 function reaches(file: string, text: string): string[] {
   const parts = new Set<string>()
-  for (const [, spec] of text.matchAll(/^\s*(?:import|export)\b[^'"]*from\s+['"]([^'"]+)['"]/gm)) {
+  // `import x from './a'`, `export { x } from './a'`, and side-effect-only `import './a'`.
+  const lines = [...text.matchAll(/^\s*(?:import|export)\b[^'"]*from\s+['"]([^'"]+)['"]/gm), ...text.matchAll(/^\s*import\s+['"]([^'"]+)['"]/gm)]
+  for (const [, spec] of lines) {
     if (!spec.startsWith('.')) continue
     const path = new URL(spec, `file:///src/${file.slice(2)}`).pathname.replace(/^\/src\//, '')
     const [top, next] = path.split('/')

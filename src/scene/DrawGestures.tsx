@@ -1,8 +1,9 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
-import type { Vec } from '../engine'
+import type { Player, Vec } from '../engine'
 import { useStore } from '../store'
+import { lineEnd, penHandle } from './penHandle'
 
 /** A tap has to land this close to a player, in pixels. */
 const TAP = 44
@@ -16,6 +17,8 @@ const tenth = (v: number) => Math.round(v * 10) / 10
  * - tap a player to choose him;
  * - drag a player to move where he lines up, his routes with him. The page shows a draft while the finger moves
  *   and the move is committed once, on release, as one step to undo;
+ * - drag from the pen handle at the end of the chosen player's line to draw his next run. The samples are kept exactly
+ *   as the finger gave them, in yards, and become the run's stroke when the finger lifts, as one step to undo;
  * - tap empty paper to choose nobody, or, with nobody chosen, to offer adding a player there.
  * Every change goes through the store, whose editor refuses a move that would leave the field.
  */
@@ -26,38 +29,61 @@ export function DrawGestures() {
   useEffect(() => {
     const ray = new Raycaster()
     const ground = new Plane(new Vector3(0, 1, 0), 0)
-    /** The point on the page under the finger, in yards. */
-    const yards = (e: PointerEvent): Vec | null => {
+    /** The point on the page under the finger, in yards, exactly: no rounding, so a stroke is the raw input. */
+    const yards = (e: { clientX: number; clientY: number }): Vec | null => {
       const box = canvas.getBoundingClientRect()
       ray.setFromCamera(new Vector2(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1), camera)
       const hit = ray.ray.intersectPlane(ground, new Vector3())
       return hit ? { x: hit.x, y: -hit.z } : null
     }
-    /** The player whose mark is closest to the finger, on screen. */
-    const nearest = (e: PointerEvent) => {
+    /** How far a spot on the page is from the finger, on screen, in pixels. */
+    const away = (e: PointerEvent, { x, y }: Vec) => {
       const box = canvas.getBoundingClientRect()
-      return useStore.getState().play.players
-        .map((p) => {
-          const s = new Vector3(p.start.x, 0, -p.start.y).project(camera)
-          const d = Math.hypot(box.left + ((s.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - s.y) / 2) * box.height - e.clientY)
-          return { p, d }
-        })
-        .filter(({ d }) => d < TAP)
-        .sort((a, b) => a.d - b.d)[0]?.p
+      const s = new Vector3(x, 0, -y).project(camera)
+      return Math.hypot(box.left + ((s.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - s.y) / 2) * box.height - e.clientY)
+    }
+    /**
+     * What the finger came down on: the chosen player's pen handle, or the player whose mark is closest, whichever is
+     * nearer, within `TAP` pixels.
+     */
+    const target = (e: PointerEvent): { pen: boolean; player: Player } | undefined => {
+      const { play, chosen, mode } = useStore.getState()
+      const marks = play.players.map((p) => ({ pen: false, player: p, d: away(e, p.start) }))
+      const owner = mode === 'draw' && chosen ? play.players.find((p) => p.id === chosen) : undefined
+      if (owner) marks.push({ pen: true, player: owner, d: away(e, penHandle(owner)) })
+      return marks.filter(({ d }) => d < TAP).sort((a, b) => a.d - b.d)[0]
     }
 
     let gesture: { pointer: number; x: number; y: number; id: string | null; grab: Vec | null; moved: boolean } | null = null
+    /** A run being drawn with the pen: the finger, and when it came down, for the stroke's times. */
+    let inking: { pointer: number; since: number } | null = null
     const drawing = () => useStore.getState().mode === 'draw'
+    /** A stroke sample for a pointer event: yards, and seconds since the finger came down. */
+    const sample = (e: PointerEvent, since: number): [number, number, number] | null => {
+      const at = yards(e)
+      return at ? [at.x, at.y, Math.max(0, (e.timeStamp - since) / 1000)] : null
+    }
 
     const press = (e: PointerEvent) => {
       if (!drawing()) return
-      // A second finger is not a drag: drop whatever the first one started.
-      if (gesture) {
+      // A second finger is not a drag or a stroke: drop whatever the first one started.
+      if (gesture || inking) {
         useStore.getState().cancel()
+        useStore.getState().penCancel()
         gesture = null
+        inking = null
         return
       }
-      const player = nearest(e)
+      const hit = target(e)
+      if (hit?.pen) {
+        const first = sample(e, e.timeStamp)
+        if (!first) return
+        inking = { pointer: e.pointerId, since: e.timeStamp }
+        useStore.getState().penDown(hit.player.id, first, lineEnd(hit.player))
+        if (e.isTrusted) canvas.setPointerCapture(e.pointerId)
+        return
+      }
+      const player = hit?.player
       const at = yards(e)
       gesture = {
         pointer: e.pointerId, x: e.clientX, y: e.clientY, id: player?.id ?? null,
@@ -68,6 +94,14 @@ export function DrawGestures() {
     }
 
     const move = (e: PointerEvent) => {
+      if (inking && e.pointerId === inking.pointer) {
+        // Every sample the browser has, not only one per event, so fast strokes keep their shape.
+        const events = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]
+        const since = inking.since
+        const samples = events.map((c) => sample(c, since)).filter((s): s is [number, number, number] => s !== null)
+        if (samples.length) useStore.getState().penMove(samples)
+        return
+      }
       if (!gesture || e.pointerId !== gesture.pointer) return
       if (!gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < STILL) return
       gesture.moved = true
@@ -87,6 +121,16 @@ export function DrawGestures() {
     const placed = (at: Vec, grab: Vec): Vec => ({ x: tenth(at.x - grab.x), y: tenth(at.y - grab.y) })
 
     const release = (e: PointerEvent) => {
+      if (inking && e.pointerId === inking.pointer) {
+        // Where the finger lifts is the last sample, if it moved since the one before.
+        const last = sample(e, inking.since)
+        inking = null
+        const state = useStore.getState()
+        const before = state.pen?.points.at(-1)
+        if (last && before && (last[0] !== before[0] || last[1] !== before[1])) state.penMove([last])
+        state.penUp()
+        return
+      }
       if (!gesture || e.pointerId !== gesture.pointer) return
       const { id, moved, grab } = gesture
       gesture = null
@@ -108,6 +152,11 @@ export function DrawGestures() {
     }
 
     const abandon = (e: PointerEvent) => {
+      if (inking && e.pointerId === inking.pointer) {
+        inking = null
+        useStore.getState().penCancel()
+        return
+      }
       if (!gesture || e.pointerId !== gesture.pointer) return
       gesture = null
       pending = null

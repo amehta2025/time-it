@@ -62,6 +62,44 @@ export async function spotOnPage(page: Page, id: Id, { draw = false } = {}) {
 /** Height of the panel at the bottom, in pixels. In Draw mode the page fits in the screen above it. */
 const PANEL = 208
 
+/** The spot on the flat page under a screen point, in yards from the ball: the inverse of `pointOnPage`. */
+export async function yardsAt(page: Page, p: { x: number; y: number }, { draw = false } = {}) {
+  const box = await canvas(page).boundingBox()
+  if (!box) throw new Error('The canvas is not on screen.')
+  const free = box.height - (draw ? PANEL : 0)
+  const perYard = free / Math.max(PAGE.top - PAGE.bottom, (PAGE.width * free) / box.width)
+  const middle = (PAGE.top + PAGE.bottom) / 2
+  return { x: (p.x - box.x - box.width / 2) / perYard, y: middle - (p.y - box.y - free / 2) / perYard }
+}
+
+/** The committed play, through the test build's hook. */
+export const storedPlay = (page: Page) =>
+  page.evaluate(() => (window as unknown as { timeIt: { play: () => unknown } }).timeIt.play()) as Promise<{
+    players: { id: string; label: string; actions: ({ do: string; path?: { x: number; y: number }[]; stroke?: { points: number[][] }; route?: { name: string } })[] | null }[]
+  }>
+
+/**
+ * Draws with a finger along `points` (Chromium's touch input, as on a touch screen), or the mouse on a desktop, one
+ * move per point.
+ */
+export async function trace(page: Page, points: { x: number; y: number }[], info: TestInfo) {
+  const [first, ...rest] = points
+  if (touch(info)) {
+    const cdp = await page.context().newCDPSession(page)
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1, radiusX: 4, radiusY: 4 }] : [] })
+    await finger('touchStart', first)
+    for (const p of rest) await finger('touchMove', p)
+    await finger('touchEnd')
+    await cdp.detach()
+  } else {
+    await page.mouse.move(first.x, first.y)
+    await page.mouse.down()
+    for (const p of rest) await page.mouse.move(p.x, p.y)
+    await page.mouse.up()
+  }
+}
+
 /** Screen point of any spot on the flat page, in yards from the ball. With `draw`, as Draw mode frames the page. */
 export async function pointOnPage(page: Page, x: number, y: number, { draw = false } = {}) {
   const box = await canvas(page).boundingBox()

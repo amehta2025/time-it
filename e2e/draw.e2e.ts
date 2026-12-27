@@ -42,7 +42,7 @@ test.describe('Draw mode', () => {
     await startDrawing(page)
     await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
     await expect(label(page)).toHaveValue('X')
-    await expect(note(page)).toHaveText('Receiver X. Drag him to move him.')
+    await expect(note(page)).toHaveText('Receiver X. Drag him to move him, or draw from the pen.')
     await tapAt(page, await empty(page), info)
     await expect(label(page)).toHaveCount(0)
     await expect(offer(page)).toHaveCount(0)
@@ -205,7 +205,7 @@ test.describe('Draw mode', () => {
     await label(page).fill('w')
     await label(page).press('Enter')
     await expect(button(page, 'Undo Relabel X')).toBeEnabled()
-    await expect(note(page)).toHaveText('Receiver W. Drag him to move him.')
+    await expect(note(page)).toHaveText('Receiver W. Drag him to move him, or draw from the pen.')
     await expect(label(page)).toHaveValue('W')
     // A label is at most three characters: the field takes no more.
     await label(page).fill('WIDE')
@@ -231,6 +231,9 @@ test.describe('Draw mode', () => {
 
     await press(button(page, 'Undo Line up in Gun trips right'), info)
     await expect(button(page, 'Redo Line up in Gun trips right')).toBeEnabled()
+    // Undo does not open the formation list again (T11 review).
+    await expect(page.getByRole('group', { name: 'Formations' })).toHaveCount(0)
+    await expect(button(page, 'Formation')).toBeVisible()
     await settled(page)
     await tapAt(page, h, info)
     await expect(label(page)).toHaveValue('H')

@@ -185,3 +185,166 @@ describe('Draw mode', () => {
     expect(s()).toMatchObject({ mode: 'watch', play, undoing: null, report: null })
   })
 })
+
+describe('drawing a run with the pen', () => {
+  /** A player with no job yet, standing at (5, -1), for drawing on. */
+  const fresh = () => {
+    s().draw()
+    s().add('offense', { x: 5, y: -1 })
+    return s().chosen!
+  }
+  /** A stroke from (5, -1) straight up the field to y = 15, as the finger gave it. */
+  const samples = (): [number, number, number][] => Array.from({ length: 33 }, (_, i) => [5 + i * 0.0003, -1 + i * 0.5, i / 60])
+
+  it('stores the stroke exactly as drawn, as one step, and offers the route without storing it', () => {
+    const id = fresh()
+    const steps = s().history.past.length
+    const [first, ...rest] = samples()
+    s().penDown(id, first)
+    for (const sample of rest) s().penMove([sample])
+    expect(s().history.past).toHaveLength(steps)
+    s().penUp()
+    expect(s().history.past).toHaveLength(steps + 1)
+    expect(s().undoing).toMatch(/'s run$/)
+    const run = s().play.players.find((p) => p.id === id)!.actions![0]
+    expect(run.do === 'run' && run.stroke).toEqual({ points: samples() })
+    // Recognition guesses a go. It is offered, and not on the run.
+    expect(s().suggestion).toMatchObject({ id, action: 0, route: { name: 'go' } })
+    expect(run.do === 'run' && 'route' in run).toBe(false)
+  })
+
+  it('stores the route only when accepted, as its own step', () => {
+    const id = fresh()
+    const [first, ...rest] = samples()
+    s().penDown(id, first)
+    s().penMove(rest)
+    s().penUp()
+    const steps = s().history.past.length
+    s().acceptRoute()
+    expect(s().history.past).toHaveLength(steps + 1)
+    expect(s().suggestion).toBeNull()
+    const run = s().play.players.find((p) => p.id === id)!.actions![0]
+    expect(run.do === 'run' && run.route).toEqual({ name: 'go' })
+    s().undo()
+    const back = s().play.players.find((p) => p.id === id)!.actions![0]
+    expect(back.do === 'run' && 'route' in back).toBe(false)
+  })
+
+  it('turning the guess down, undoing, or choosing someone else stores nothing', () => {
+    const id = fresh()
+    const [first, ...rest] = samples()
+    const draw = () => {
+      s().penDown(id, first)
+      s().penMove(rest)
+      s().penUp()
+    }
+    draw()
+    const steps = s().history.past.length
+    s().dismissRoute()
+    expect(s().suggestion).toBeNull()
+    expect(s().history.past).toHaveLength(steps)
+    s().undo()
+    s().choose(id)
+    draw()
+    s().undo()
+    expect(s().suggestion).toBeNull()
+    draw()
+    s().choose('X')
+    expect(s().suggestion).toBeNull()
+  })
+
+  it('draws nothing for a tap with the pen, or a pen put away', () => {
+    const id = fresh()
+    const steps = s().history.past.length
+    s().penDown(id, [5, -1, 0])
+    s().penMove([[5.2, -1, 0.1]])
+    s().penUp()
+    expect(s().history.past).toHaveLength(steps)
+    s().penDown(id, [5, -1, 0])
+    s().penMove(samples())
+    s().penCancel()
+    expect(s().pen).toBeNull()
+    expect(s().history.past).toHaveLength(steps)
+  })
+
+  it('refuses a run the play cannot take, naming the player, and changes nothing', () => {
+    s().draw()
+    // The free safety ends Dagger following X with no end: nothing can come after that.
+    const before = s().play
+    s().penDown('FS', [0, 13, 0])
+    s().penMove([[0, 18, 0.2], [0, 22, 0.4]])
+    s().penUp()
+    expect(s().play).toBe(before)
+    expect(s().history.past).toHaveLength(0)
+    expect(s().report).toMatchObject({ refused: true })
+    expect(s().report!.details[0]).toMatch(/^FS: /)
+  })
+
+  it('never names a defender’s run', () => {
+    s().draw()
+    s().add('defense', { x: 5, y: 8 })
+    const id = s().chosen!
+    s().penDown(id, [5, 8, 0])
+    s().penMove(Array.from({ length: 20 }, (_, i) => [5, 8 + (i + 1) * 0.5, (i + 1) / 60] as [number, number, number]))
+    s().penUp()
+    expect(s().undoing).toMatch(/'s run$/)
+    expect(s().suggestion).toBeNull()
+  })
+})
+
+describe('from the T11 review', () => {
+  it('undo after a formation does not open the formation list again', () => {
+    s().open({ ...s().play, players: s().play.players.map((p) => (p.id === 'X' ? { ...p, start: { x: -18, y: -1.2 } } : p)) })
+    s().draw()
+    s().showFormations(true)
+    expect(s().listing).toBe(true)
+    s().lineUp(gunDoubles)
+    expect(s().listing).toBe(false)
+    s().undo()
+    expect(s().listing).toBe(false)
+    s().showFormations(true)
+    s().choose('X')
+    expect(s().listing).toBe(false)
+  })
+
+  it('redo alone clears the report', () => {
+    s().draw()
+    s().remove('X')
+    s().undo()
+    // A refused change leaves a report and the redo still there.
+    s().relabel('H', 'WIDE')
+    expect(s().report).toMatchObject({ refused: true })
+    expect(s().redoing).toBe('Remove X')
+    s().redo()
+    expect(s().report).toBeNull()
+  })
+})
+
+describe('the pen begun on its handle', () => {
+  it('shows the ink moved to start at the end of his line, and stores the stroke unmoved', () => {
+    s().draw()
+    s().add('offense', { x: 5, y: -1 })
+    const id = s().chosen!
+    // The finger comes down on the handle, 2.5 yards up from where he stands.
+    s().penDown(id, [5.3, 1.5, 0], { x: 5, y: -1 })
+    expect(s().pen!.far).toBe(false)
+    expect(s().pen!.shift.x).toBeCloseTo(-0.3, 9)
+    expect(s().pen!.shift.y).toBeCloseTo(-2.5, 9)
+    s().penMove(Array.from({ length: 30 }, (_, i) => [5.3, 1.5 + (i + 1) * 0.4, (i + 1) / 60] as [number, number, number]))
+    s().penUp()
+    const run = s().play.players.find((p) => p.id === id)!.actions![0]
+    expect(run.do === 'run' && run.stroke!.points[0]).toEqual([5.3, 1.5, 0])
+  })
+
+  it('keeps the drawn start beyond the reach, and says so, naming the player', () => {
+    s().draw()
+    s().add('offense', { x: 5, y: -1 })
+    const id = s().chosen!
+    s().penDown(id, [5, 4, 0], { x: 5, y: -1 })
+    expect(s().pen).toMatchObject({ shift: { x: 0, y: 0 }, far: true })
+    s().penMove(Array.from({ length: 30 }, (_, i) => [5, 4 + (i + 1) * 0.4, (i + 1) / 60] as [number, number, number]))
+    s().penUp()
+    expect(s().report).toMatchObject({ refused: false, summary: expect.stringMatching(/^F's run starts where it was drawn/) })
+    expect(s().suggestion).toBeNull()
+  })
+})

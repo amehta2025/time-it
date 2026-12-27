@@ -1,8 +1,7 @@
-import { useState } from 'react'
 import { FORMATIONS } from '../plays/formations'
 import { PANEL_HEIGHT, useStore, type Report } from '../store'
 import { BottomPanel, Button, TextField } from './kit'
-import { nameOf } from './names'
+import { nameOf, routeWords } from './names'
 
 /** What the panel says when nothing else needs saying. */
 const HINT = 'Tap a player to choose him, drag to move him. Tap the paper to add one.'
@@ -34,22 +33,28 @@ export function DrawPanel() {
   const chosen = useStore((s) => s.chosen)
   const addAt = useStore((s) => s.addAt)
   const report = useStore((s) => s.report)
+  const suggestion = useStore((s) => s.suggestion)
   const undoing = useStore((s) => s.undoing)
   const redoing = useStore((s) => s.redoing)
-  const { add, remove, relabel, lineUp, choose, undo, redo } = useStore.getState()
-  // The formation list is open for one play: any change, or choosing someone or somewhere, closes it.
-  const [listFor, setListFor] = useState<object | null>(null)
-  const formations = listFor !== null && listFor === play && !chosen && !addAt
+  const { add, remove, relabel, lineUp, choose, undo, redo, acceptRoute, dismissRoute, showFormations } = useStore.getState()
+  const formations = useStore((s) => s.listing)
   const player = play.players.find((p) => p.id === chosen)
 
   let options
-  if (formations) {
+  if (suggestion) {
+    options = (
+      <div className="draw-options" role="group" aria-label="Route name">
+        <Button look="link" onClick={acceptRoute}>Name it</Button>
+        <Button look="link" onClick={dismissRoute}>No</Button>
+      </div>
+    )
+  } else if (formations) {
     options = (
       <div className="draw-options draw-strip" role="group" aria-label="Formations">
         {FORMATIONS.map((f) => (
           <Button key={f.id} look="link" onClick={() => lineUp(f)}>{f.name}</Button>
         ))}
-        <Button look="link" onClick={() => setListFor(null)}>Back</Button>
+        <Button look="link" onClick={() => showFormations(false)}>Back</Button>
       </div>
     )
   } else if (addAt) {
@@ -79,12 +84,15 @@ export function DrawPanel() {
   } else {
     options = (
       <div className="draw-options">
-        <Button look="link" onClick={() => setListFor(play)}>Formation</Button>
+        <Button look="link" onClick={() => showFormations(true)}>Formation</Button>
       </div>
     )
   }
 
-  const fallback = addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. Drag him to move him.` : HINT
+  const offered = suggestion && play.players.find((p) => p.id === suggestion.id)
+  const fallback = offered
+    ? `${offered.label}'s run looks like ${routeWords(suggestion.route)}. Name it?`
+    : addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. Drag him to move him, or draw from the pen.` : HINT
   return (
     <BottomPanel className="draw" label="Draw" height={PANEL_HEIGHT}>
       <div className="draw-note" aria-live="polite">

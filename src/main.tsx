@@ -15,6 +15,13 @@ if (import.meta.env.VITE_TEST_HOOKS === '1') {
         if (!parsed.ok) throw new Error(parsed.problems.map((p) => p.message).join(' '))
         useStore.getState().open(parsed.play)
       },
+      /** The committed play, read only, so tests can check what an edit stored. */
+      play: () => structuredClone(useStore.getState().history.present),
+      /** Where the ink of a run being drawn starts on the page, or `null` when nothing is being drawn. */
+      ink: () => {
+        const pen = useStore.getState().pen
+        return pen ? { x: pen.points[0][0] + pen.shift.x, y: pen.points[0][1] + pen.shift.y } : null
+      },
     },
   })
 }
