@@ -20,9 +20,12 @@ export function TextField({ label, value, onCommit, className, ...rest }: TextFi
   const setText = (next: string) => setDraft({ from: value, text: next })
   // Escape leaves without committing, though leaving the field also blurs it.
   const cancelled = useRef(false)
+  // Finished writing is never kept: once committed or cancelled, the field shows `value` again, whatever happens to
+  // it next (an undo, for example).
   const finish = () => {
     if (cancelled.current) cancelled.current = false
     else if (text !== value) onCommit(text)
+    setDraft(null)
   }
   return (
     <input

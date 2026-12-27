@@ -1,7 +1,6 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
-import { EditError, movePlayer } from '../editor'
 import type { Vec } from '../engine'
 import { useStore } from '../store'
 
@@ -18,7 +17,7 @@ const tenth = (v: number) => Math.round(v * 10) / 10
  * - drag a player to move where he lines up, his routes with him. The page shows a draft while the finger moves
  *   and the move is committed once, on release, as one step to undo;
  * - tap empty paper to choose nobody, or, with nobody chosen, to offer adding a player there.
- * Every change goes through the editor, which refuses a move that would leave the field.
+ * Every change goes through the store, whose editor refuses a move that would leave the field.
  */
 export function DrawGestures() {
   const camera = useThree((s) => s.camera)
@@ -75,43 +74,34 @@ export function DrawGestures() {
       const at = yards(e)
       if (!gesture.id || !gesture.grab || !at) return
       // Several moves can arrive in one frame. Only the last one is drawn, once per frame.
-      const [id, to] = [gesture.id, { x: tenth(at.x - gesture.grab.x), y: tenth(at.y - gesture.grab.y) }]
+      const id = gesture.id
       if (frame === null) frame = requestAnimationFrame(() => {
         frame = null
-        if (gesture?.id === id && pending) follow(id, pending)
+        if (gesture?.id === id && pending) useStore.getState().drag(id, pending)
       })
-      pending = to
+      pending = placed(at, gesture.grab)
     }
     let frame: number | null = null
     let pending: Vec | null = null
-    /** Shows player `id` moved to `to` as a draft. */
-    const follow = (id: string, to: Vec) => {
-      const { history, preview } = useStore.getState()
-      try {
-        preview(movePlayer(history.present, id, to))
-      } catch (error) {
-        // Off the field, or a route pushed off it: the draft stays at the last place that fits.
-        if (!(error instanceof EditError)) throw error
-      }
-    }
+    /** Where the player goes for the finger at `at`: he keeps the offset he was grabbed by, to a tenth of a yard. */
+    const placed = (at: Vec, grab: Vec): Vec => ({ x: tenth(at.x - grab.x), y: tenth(at.y - grab.y) })
 
     const release = (e: PointerEvent) => {
       if (!gesture || e.pointerId !== gesture.pointer) return
-      const { id, moved } = gesture
+      const { id, moved, grab } = gesture
       gesture = null
-      // The last move may still be waiting for its frame.
       if (frame !== null) cancelAnimationFrame(frame)
       frame = null
-      if (id && moved && pending) follow(id, pending)
       pending = null
       const state = useStore.getState()
+      const at = yards(e)
       if (id && moved) {
-        const label = state.history.present.players.find((p) => p.id === id)?.label ?? id
-        if (state.play !== state.history.present) state.edit(state.play, `Move ${label}`)
-        state.choose(id)
+        // Where the finger let go decides, checked against the committed play. If it does not fit, nothing moves,
+        // the draft goes, and the panel says why.
+        if (at && grab) state.drop(id, placed(at, grab))
+        else state.cancel()
       } else if (id) state.choose(id)
       else if (!moved) {
-        const at = yards(e)
         if (state.chosen || state.addAt) state.choose(null)
         else if (at) state.offerAdd({ x: tenth(at.x), y: tenth(at.y) })
       }
