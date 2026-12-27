@@ -33,7 +33,7 @@ export default function App() {
           {problems.length > 0 && <strong>{problems[0]}</strong>}
           {problems.slice(1).map((message, i) => <div key={i}>{message}</div>)}
           {failure && <div>{failure}</div>}
-          {changedElsewhere && !failure && <div>This play was changed in another tab. Your changes here are still saved.</div>}
+          {changedElsewhere && !failure && <div>This play was changed in another tab. This tab keeps its own copy.</div>}
           <Button look="link" onClick={() => { setProblems([]); setFailure(null); setChangedElsewhere(false) }}>Dismiss</Button>
         </aside>
       )}

@@ -150,13 +150,22 @@ describe('autosave', () => {
     expect(start().play).toEqual(edit)
   })
 
-  it('preserves an unreadable damage index and the original save', () => {
-    const { start, data } = disk()
+  it.each(['{}', '"x"', '[1]', 'null', '{'])('preserves index %s and starts a new recovery list once', raw => {
+    const { start, key, data } = disk()
     start().save(play)
-    data.set('time-it:damaged', '{')
-    expect(start().save(edit)).toMatch(/could not save/i)
-    expect(data.get('time-it:damaged')).toBe('{')
-    expect(start().play).toEqual(play)
+    const original = key()
+    data.set('time-it:damaged', raw)
+    const recovered = start()
+    expect(recovered.problems).toEqual(['The recovery list was damaged, so a new list was started.'])
+    expect(recovered.play).toEqual(play)
+    expect(recovered.save(edit)).toBeNull()
+    expect(data.get(original)).toBe(JSON.stringify(play))
+    expect(start()).toMatchObject({ play: edit, problems: [] })
+    const bad = key()
+    data.set(bad, '{')
+    start()
+    expect(JSON.parse(data.get('time-it:damaged:1')!)).toEqual([bad])
+    expect(data.get('time-it:damaged')).toBe(raw)
   })
 
   it('forks a stale edit even when two tabs originally restored the same play', () => {

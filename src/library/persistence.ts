@@ -24,18 +24,26 @@ function read(storage: StorageAccess): Restore {
   }
 }
 
-// Never replace a damaged index with an empty one. A failed write keeps
-// the old pointer in place until we can record the damaged key.
-function protectedKeys(storage: StorageAccess, damaged?: string): string[] {
-  const keys: unknown = JSON.parse(storage.getItem(DAMAGED) ?? '[]')
-  if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string')) {
-    throw new Error('Cannot read the damaged play list.')
+// Use the first intact recovery list. Never repair a damaged list in place.
+// A new list doubles as the marker that we already reported the damage.
+function protectedKeys(storage: StorageAccess, damaged?: string, notices?: string[]) {
+  for (let i = 0; ; i++) {
+    const key = i ? DAMAGED + ':' + i : DAMAGED
+    const raw = storage.getItem(key)
+    let keys: unknown
+    try {
+      keys = JSON.parse(raw ?? '[]')
+    } catch {
+      continue
+    }
+    if (!Array.isArray(keys) || !keys.every(item => typeof item === 'string')) continue
+    const add = damaged && !keys.includes(damaged)
+    if (add) keys.push(damaged)
+    const fresh = i > 0 && raw === null
+    if (fresh || add) storage.setItem(key, JSON.stringify(keys))
+    if (fresh) notices?.push('The recovery list was damaged, so a new list was started.')
+    return { keys, key }
   }
-  if (damaged && !keys.includes(damaged)) {
-    keys.push(damaged)
-    storage.setItem(DAMAGED, JSON.stringify(keys))
-  }
-  return keys
 }
 
 /** Startup can index a damaged play, but never writes a play or changes the current pointer. */
@@ -47,9 +55,12 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
     restored = { problems: [BLOCKED] }
   }
   let { record, damaged } = restored
-  if (damaged) {
+  let index = DAMAGED
+  if (restored.play || damaged || !restored.problems.length) {
     try {
-      protectedKeys(access(), damaged)
+      index = protectedKeys(access(), damaged, restored.problems).key
+      // The unreadable list might have protected this key.
+      if (index !== DAMAGED) record = undefined
       damaged = undefined
     } catch {
       restored.problems.push('Could not list this play for recovery. Check browser storage.')
@@ -71,7 +82,9 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
     if (opened || record?.id !== play.id) record = undefined
     try {
       const storage = access()
-      const protectedList = protectedKeys(storage, damaged)
+      const { keys: protectedList, key: activeIndex } = protectedKeys(storage, damaged)
+      if (activeIndex !== index) record = undefined
+      index = activeIndex
       damaged = undefined
       const json = JSON.stringify(play)
       // Never replace another tab's edits, even before its storage event arrives.
