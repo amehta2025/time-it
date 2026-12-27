@@ -1,5 +1,6 @@
-import { beforeEach, expect, it } from 'vitest'
-import { eventsOf } from './engine'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { eventsOf, type Play } from './engine'
+import { gunDoubles } from './plays/formations'
 import { BEFORE_SNAP, useStore } from './store'
 
 const s = () => useStore.getState()
@@ -38,4 +39,149 @@ it('ignores the timeline while the page is flat', () => {
   s().seek(2)
   s().togglePlay()
   expect(s()).toMatchObject({ t: 0, clock: 'stopped' })
+})
+
+
+const x = () => s().play.players.find((p) => p.id === 'X')!
+
+describe('Draw mode', () => {
+  it('opens on the flat page with the clock stopped, and Watch comes back to the page', () => {
+    s().select('X')
+    s().seek(2)
+    s().draw()
+    expect(s()).toMatchObject({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null })
+    s().watch()
+    expect(s()).toMatchObject({ mode: 'watch', view: 'page' })
+  })
+
+  it('shows a drag as drafts, out of history, and commits the drop once, as one step', () => {
+    s().draw()
+    const before = s().play
+    for (let x = -20; x <= -16; x += 0.5) s().drag('X', { x, y: -1.2 })
+    expect(s().history.past).toHaveLength(0)
+    expect(s().play).not.toBe(before)
+    expect(s().drop('X', { x: -16, y: -1.2 })).toBe(true)
+    expect(s().history.past).toHaveLength(1)
+    expect(s()).toMatchObject({ chosen: 'X', undoing: 'Move X', redoing: null })
+    s().undo()
+    expect(s().play).toBe(before)
+    expect(s().redoing).toBe('Move X')
+    s().redo()
+    expect(x().start.x).toBe(-16)
+  })
+
+  it('keeps the last draft that fits while dragging past the edge of the field', () => {
+    s().draw()
+    s().drag('X', { x: -18, y: -1.2 })
+    const fits = s().play
+    s().drag('X', { x: -40, y: -1.2 })
+    expect(s().play).toBe(fits)
+  })
+
+  it('refuses a drop that does not fit, even after drafts that did: no step, no draft, every problem named', () => {
+    // The review case: a valid draft, then the finger lets go beyond the back of the field.
+    s().draw()
+    const before = s().play
+    s().drag('X', { x: -18, y: -6 })
+    expect(s().play).not.toBe(before)
+    expect(s().drop('X', { x: -18, y: -38 })).toBe(false)
+    expect(s().play).toBe(before)
+    expect(s().history.past).toHaveLength(0)
+    expect(s().undoing).toBeNull()
+    expect(s().report).toMatchObject({ refused: true })
+    expect(s().report!.details.join(' ')).toMatch(/^X: /)
+  })
+
+  it('drops a draft that is abandoned', () => {
+    s().draw()
+    const before = s().play
+    s().drag('X', { x: -18, y: -1.2 })
+    s().cancel()
+    expect(s().play).toBe(before)
+  })
+
+  it('adds a player with a free label, chooses him, and undo takes him away', () => {
+    s().draw()
+    s().add('offense', { x: 6, y: 20 })
+    const added = s().play.players.at(-1)!
+    expect(added).toMatchObject({ label: 'F', team: 'offense', start: { x: 6, y: 20 }, actions: null })
+    expect(s()).toMatchObject({ chosen: added.id, undoing: 'Add F' })
+    s().undo()
+    expect(s().chosen).toBeNull()
+    expect(s().play.players.some((p) => p.id === added.id)).toBe(false)
+  })
+
+  it('reports what went with a removed player, and undo clears the report with the removal', () => {
+    s().draw()
+    s().choose('X')
+    s().remove('X')
+    expect(s().chosen).toBeNull()
+    expect(s().report).toMatchObject({ summary: 'Removed X.', refused: false })
+    expect(s().report!.details).toContain('Removing X also removed FS following X.')
+    // X was the first pick in Watch; the view falls back to another player who is still there.
+    expect(s().play.players.some((p) => p.id === s().selected)).toBe(true)
+    s().undo()
+    expect(s().report).toBeNull()
+    expect(s().play.players.some((p) => p.id === 'X')).toBe(true)
+    s().redo()
+    expect(s().report).toBeNull()
+  })
+
+  it('clears the report when someone or somewhere new is chosen', () => {
+    s().draw()
+    s().remove('X')
+    s().choose('H')
+    expect(s().report).toBeNull()
+    s().remove('H')
+    s().offerAdd({ x: 0, y: 20 })
+    expect(s().report).toBeNull()
+  })
+
+  it('relabels as one step, and refuses a label that is too long', () => {
+    s().draw()
+    s().relabel('X', 'W')
+    expect(x().label).toBe('W')
+    expect(s().undoing).toBe('Relabel X')
+    s().relabel('X', 'WIDE')
+    expect(x().label).toBe('W')
+    expect(s().history.past).toHaveLength(1)
+    expect(s().report).toMatchObject({ refused: true })
+  })
+
+  it('names every player a refused formation would break, and changes nothing', () => {
+    // The review case: X and H stand together near the ball with runs out to the far left side. Gun doubles would
+    // carry both runs off the field.
+    const play: Play = { version: 1, id: 'two', name: 'Two', players: [
+      { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0 }, actions: [{ do: 'run', path: [{ x: -24, y: 10 }] }] },
+      { id: 'H', team: 'offense', label: 'H', role: 'WR', start: { x: 1, y: 0 }, actions: [{ do: 'run', path: [{ x: -24, y: 10 }] }] },
+    ] }
+    s().open(play)
+    s().draw()
+    s().lineUp(gunDoubles)
+    expect(s().play).toBe(play)
+    expect(s().history.past).toHaveLength(0)
+    expect(s().report).toMatchObject({ refused: true, summary: expect.stringMatching(/^Not changed: \d+ problems\.$/) })
+    const named = s().report!.details.map((d) => d.split(':')[0])
+    expect(new Set(named)).toEqual(new Set(['X', 'H']))
+  })
+
+  it('lines a team up as one step, and says how many moved', () => {
+    s().draw()
+    s().lineUp(gunDoubles)
+    // Dagger already stands in gun doubles.
+    expect(s().history.past).toHaveLength(0)
+    s().open({ ...s().play, players: s().play.players.map((p) => (p.id === 'X' ? { ...p, start: { x: -18, y: -1.2 } } : p)) })
+    s().draw()
+    s().lineUp(gunDoubles)
+    expect(s()).toMatchObject({ undoing: 'Line up in Gun doubles', report: { summary: 'Gun doubles: 1 moved, 0 added.' } })
+  })
+
+  it('opening a play starts a fresh history', () => {
+    s().draw()
+    s().drop('X', { x: -18, y: -1.2 })
+    const play = s().play
+    s().open(play)
+    expect(s().history.past).toHaveLength(0)
+    expect(s()).toMatchObject({ mode: 'watch', play, undoing: null, report: null })
+  })
 })

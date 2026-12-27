@@ -11,6 +11,13 @@ it('keeps the earlier mark even when the later label reaches further left', () =
   expect(quietLabels([{ left: 0, right: 40, text: true }, { left: -10, right: 50, text: true }])).toEqual([false, true])
 })
 
+it('lets a mark that yields give way to any other, wherever it comes', () => {
+  // "Start" yields: a handoff right after the snap keeps its label, and Start keeps its tick.
+  expect(quietLabels([{ left: 0, right: 40, text: true, yields: true }, { left: -10, right: 50, text: true }])).toEqual([true, false])
+  // With room for both, nothing is left out.
+  expect(quietLabels([{ left: 0, right: 40, text: true, yields: true }, { left: 60, right: 100, text: true }])).toEqual([false, false])
+})
+
 it('keeps labels that have room, and checks against every label shown', () => {
   const spans = [
     { left: 0, right: 40, text: true },

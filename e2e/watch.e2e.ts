@@ -69,7 +69,7 @@ test.describe('Watch', () => {
 
   test('timeline labels never overlap, even with a handoff right after the snap', async ({ page }) => {
     await open(page)
-    // A quarterback who hands off 0.2 s after the snap: "Handoff" would sit on top of "Start".
+    // A quarterback who hands off 0.2 s after the snap: "Handoff" would sit on top of "Start", and wins.
     const early = {
       version: 1, id: 'early-handoff', name: 'Early handoff',
       players: [
@@ -91,7 +91,7 @@ test.describe('Watch', () => {
       .map((s) => { const r = s.getBoundingClientRect(); return { text: s.textContent, left: r.left, right: r.right } })
       .sort((a, b) => a.left - b.left))
     for (let i = 1; i < shown.length; i++) expect(shown[i].left, `${shown[i].text} after ${shown[i - 1].text}`).toBeGreaterThan(shown[i - 1].right)
-    expect(shown.map((s) => s.text)).toContain('Start')
+    expect(shown.map((s) => s.text)).toContain('Handoff')
   })
 
   test('the player buttons switch between all 11 players', async ({ page }, info) => {

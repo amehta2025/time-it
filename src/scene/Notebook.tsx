@@ -4,7 +4,7 @@ import { Color, Shape, ShapeGeometry } from 'three'
 import type { Play } from '../engine'
 import { useStore } from '../store'
 import { live, reducedMotion } from './live'
-import { drawPage } from './drawPage'
+import { drawField, drawPlay } from './drawPage'
 import { desk, mist, pageInk } from './ink'
 import { paperTexture } from './paper'
 import { Pen } from './pen'
@@ -46,39 +46,52 @@ function inkingOrder(play: Play): string[] {
   return [...offense.filter((p) => p.role === 'OL'), ...offense.filter((p) => p.role !== 'OL')].map((p) => p.id)
 }
 
+/** A layer of ink: its triangles, its own material (so it can be faded or tinted alone) and how much there is. */
+const layer = (pen: Pen) => ({ geometry: pen.geometry(), ink: pageInk(), length: pen.length })
+
 /** The page itself. In 3D it becomes the field the players stand on. */
 export function Notebook() {
   const play = useStore((s) => s.play)
   const invalidate = useThree((s) => s.invalidate)
   const scene = useThree((s) => s.scene)
-  const parts = useMemo(() => {
-    const drawing = drawPage(play)
-    const layer = (pen: Pen) => ({ geometry: pen.geometry(), ink: pageInk(), length: pen.length })
+  // The paper and the yard lines are the same for every play. Only the play's own ink is redrawn when it changes,
+  // which in Draw mode is every frame of a drag.
+  const page = useMemo(() => {
+    const field = drawField()
+    return { paper: sheet(), texture: paperTexture(), binding: layer(binding()), field: layer(field.field), beyond: layer(field.beyond) }
+  }, [])
+  const ink = useMemo(() => {
+    const drawing = drawPlay(play)
     return {
-      paper: sheet(),
-      texture: paperTexture(),
-      binding: layer(binding()),
-      field: layer(drawing.field),
-      beyond: layer(drawing.beyond),
       marks: layer(drawing.marks),
       routes: Object.fromEntries(Object.entries(drawing.routes).map(([id, pen]) => [id, layer(pen)])),
       order: inkingOrder(play),
     }
   }, [play])
-  const layers = useMemo(() => [parts.binding, parts.beyond, parts.field, ...Object.values(parts.routes), parts.marks], [parts])
+  const parts = { ...page, ...ink }
+  const layers = useMemo(() => [page.binding, page.beyond, page.field, ...Object.values(ink.routes), ink.marks], [page, ink])
   const background = useMemo(() => new Color(), [])
   const started = useRef<number | null>(null)
 
   useEffect(
     () => () => {
-      parts.paper.dispose()
-      parts.texture.dispose()
-      for (const layer of layers) {
-        layer.geometry.dispose()
-        layer.ink.dispose()
+      page.paper.dispose()
+      page.texture.dispose()
+      for (const part of [page.binding, page.field, page.beyond]) {
+        part.geometry.dispose()
+        part.ink.dispose()
       }
     },
-    [parts, layers],
+    [page],
+  )
+  useEffect(
+    () => () => {
+      for (const part of [ink.marks, ...Object.values(ink.routes)]) {
+        part.geometry.dispose()
+        part.ink.dispose()
+      }
+    },
+    [ink],
   )
 
   useFrame(() => {

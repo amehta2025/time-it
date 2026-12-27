@@ -69,14 +69,15 @@ export function Director() {
         .map((s) => ({ id: s.id, d: Math.hypot(s.x - e.clientX, s.y - e.clientY) }))
         .filter((s) => s.d < TAP)
         .sort((a, b) => a.d - b.d)[0]
-    const press = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY })
+    // Draw mode has its own gestures (DrawGestures). These are Watch's.
+    const press = (e: PointerEvent) => (down = useStore.getState().mode === 'watch' ? { x: e.clientX, y: e.clientY } : null)
     const release = (e: PointerEvent) => {
       const hit = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && nearest(e)
       down = null
       if (hit) useStore.getState().select(hit.id)
     }
     const hover = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') canvas.style.cursor = nearest(e) ? 'pointer' : ''
+      if (e.pointerType === 'mouse' && useStore.getState().mode === 'watch') canvas.style.cursor = nearest(e) ? 'pointer' : ''
     }
     canvas.addEventListener('pointerdown', press)
     canvas.addEventListener('pointerup', release)
@@ -93,17 +94,18 @@ export function Director() {
     const dt = Math.min(delta, 1 / 20)
     const s = r.current
     useStore.getState().tick(dt)
-    const { play, view, selected, t, clock } = useStore.getState()
+    const { play, view, selected, t, clock, mode } = useStore.getState()
 
     const man = stateAt(play, t)[selected]
-    const shot = `${view} ${view === 'player' ? selected : ''} ${size.width}x${size.height}`
+    const shot = `${mode} ${view} ${view === 'player' ? selected : ''} ${size.width}x${size.height}`
     const first = s.shot === ''
     const changed = shot !== s.shot
     const skipped = Math.abs(t - s.lastT) > 0.3
     if (view !== 'player') s.yaw = 0
     else if (changed || skipped) s.yaw = man.looking
     else s.yaw += around(man.looking - s.yaw) * (1 - Math.exp(-SWING * dt))
-    const goal: Pose = view === 'page' ? pagePose(size) : view === 'sideline' ? sidelinePose(size) : playerPose(man, s.yaw, size)
+    // In Draw mode the page fits above the panel, which stays up.
+    const goal: Pose = view === 'page' ? pagePose(size, mode === 'draw' ? PANEL_HEIGHT : 0) : view === 'sideline' ? sidelinePose(size) : playerPose(man, s.yaw, size)
 
     const still = first || (changed && reducedMotion())
     const aim = split(goal)

@@ -106,10 +106,10 @@ function labelSpot(player: Player): Point {
   return [x, y - 3.3]
 }
 
-export function drawPage(play: Play): Drawing {
+/** The yard lines, the same for every play. */
+export function drawField(): Pick<Drawing, 'field' | 'beyond'> {
   const field = new Pen(7)
   const beyond = new Pen(11)
-  const marks = new Pen(17)
 
   for (let y = -5; y <= 25; y += 5) {
     if (y === 0) field.line([[-24.5, 0.05], [24.5, -0.05]], { width: 0.34 })
@@ -122,23 +122,30 @@ export function drawPage(play: Play): Drawing {
     else if (pen === beyond && y !== -5) beyond.line([[-HALF_WIDTH, y], [HALF_WIDTH, y + 0.1]], { width: 0.13, fade: 0.55, shake: 0.12 })
   }
   for (const x of [-HALF_WIDTH, HALF_WIDTH]) beyond.line([[x, -22], [x, 62]], { width: 0.34, fade: 0.2 })
+  return { field, beyond }
+}
 
+/** What this play adds to the page: its title, marks and routes. */
+export function drawPlay(play: Play): Pick<Drawing, 'marks' | 'routes'> {
+  const marks = new Pen(17)
   const offense = play.players.filter((p) => p.team === 'offense')
   // The lineman over the ball snaps it, and is drawn as a square.
   const linemen = offense.filter((p) => p.role === 'OL')
   const snapper = linemen.reduce<Player | undefined>((best, p) => (!best || Math.abs(p.start.x) < Math.abs(best.start.x) ? p : best), undefined)
+  // A player whose job is not decided yet (`actions: null`) is drawn with a dashed outline (spec §11).
+  const outline = (p: Player) => (p.actions === null ? { dash: 0.45 } : {})
   for (const player of offense) {
     const { x, y } = player.start
     if (player === snapper) {
       const r = 0.92
-      marks.line([[x - r, y + r], [x + r, y + r], [x + r, y - r], [x - r, y - r], [x - r, y + r + 0.15]], { shake: 0.05 })
+      marks.line([[x - r, y + r], [x + r, y + r], [x + r, y - r], [x - r, y - r], [x - r, y + r + 0.15]], { shake: 0.05, ...outline(player) })
       continue
     }
     const lineman = player.role === 'OL'
-    marks.circle([x, y], lineman ? 0.95 : 1.15, { width: 0.3 })
+    marks.circle([x, y], lineman ? 0.95 : 1.15, { width: 0.3, ...outline(player) })
     if (!lineman) write(marks, player.label, labelSpot(player), { size: 1.55, align: 'center' })
   }
-  for (const p of play.players) if (p.team === 'defense') marks.cross([p.start.x, p.start.y], 0.85, { width: 0.32 })
+  for (const p of play.players) if (p.team === 'defense') marks.cross([p.start.x, p.start.y], 0.85, { width: 0.32, ...outline(p) })
 
   const title = play.name.toUpperCase()
   write(marks, title, [-textWidth(title, 5) / 2, 30.5], { size: 5, tilt: 0.012, width: 0.6 })
@@ -178,5 +185,10 @@ export function drawPage(play: Play): Drawing {
     pen.line([edge, stop], { width: 0.24, shake: 0.03 })
     pen.line([[stop[0] - 0.75, stop[1]], [stop[0] + 0.75, stop[1]]], { width: 0.24, shake: 0.03 })
   })
-  return { field, beyond, marks, routes }
+  return { marks, routes }
+}
+
+/** The whole page for `play`. */
+export function drawPage(play: Play): Drawing {
+  return { ...drawField(), ...drawPlay(play) }
 }

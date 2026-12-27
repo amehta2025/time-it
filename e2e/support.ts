@@ -54,14 +54,22 @@ const PAGE = { width: 50, bottom: -12, top: 39 }
  * Screen point of a player on the flat page. The page camera looks straight down at the middle of that strip,
  * so yards map to pixels with one scale: the screen height over the number of yards it shows.
  */
-export async function spotOnPage(page: Page, id: Id) {
+export async function spotOnPage(page: Page, id: Id, { draw = false } = {}) {
+  const [x, y] = SPOTS[id]
+  return pointOnPage(page, x, y, { draw })
+}
+
+/** Height of the panel at the bottom, in pixels. In Draw mode the page fits in the screen above it. */
+const PANEL = 208
+
+/** Screen point of any spot on the flat page, in yards from the ball. With `draw`, as Draw mode frames the page. */
+export async function pointOnPage(page: Page, x: number, y: number, { draw = false } = {}) {
   const box = await canvas(page).boundingBox()
   if (!box) throw new Error('The canvas is not on screen.')
-  const shown = Math.max(PAGE.top - PAGE.bottom, (PAGE.width * box.height) / box.width)
-  const perYard = box.height / shown
+  const free = box.height - (draw ? PANEL : 0)
+  const perYard = free / Math.max(PAGE.top - PAGE.bottom, (PAGE.width * free) / box.width)
   const middle = (PAGE.top + PAGE.bottom) / 2
-  const [x, y] = SPOTS[id]
-  return { x: box.x + box.width / 2 + x * perYard, y: box.y + box.height / 2 - (y - middle) * perYard }
+  return { x: box.x + box.width / 2 + x * perYard, y: box.y + free / 2 - (y - middle) * perYard }
 }
 
 export const canvas = (page: Page) => page.locator('canvas')
@@ -218,6 +226,35 @@ export async function dragTimeline(page: Page, from: number, to: number, info: T
     await page.mouse.move(at(to), y, { steps })
     await page.mouse.up()
   }
+}
+
+/**
+ * Drags with a finger on a phone (Chromium's touch input, as on a touch screen) or the mouse on a desktop, from one
+ * screen point to another in small steps.
+ */
+export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, info: TestInfo) {
+  const steps = 12
+  const at = (i: number) => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps })
+  if (touch(info)) {
+    const cdp = await page.context().newCDPSession(page)
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1, radiusX: 4, radiusY: 4 }] : [] })
+    await finger('touchStart', from)
+    for (let i = 1; i <= steps; i++) await finger('touchMove', at(i))
+    await finger('touchEnd')
+    await cdp.detach()
+  } else {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    for (let i = 1; i <= steps; i++) await page.mouse.move(at(i).x, at(i).y)
+    await page.mouse.up()
+  }
+}
+
+/** Taps a screen point: a finger on a phone, the mouse on a desktop. */
+export async function tapAt(page: Page, p: { x: number; y: number }, info: TestInfo) {
+  if (touch(info)) await page.touchscreen.tap(p.x, p.y)
+  else await page.mouse.click(p.x, p.y)
 }
 
 /** How many animation frames have run since the page opened. */

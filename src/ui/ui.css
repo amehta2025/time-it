@@ -56,3 +56,71 @@ nav .kit-button {
 .timeline .speed {
   font-size: 19px;
 }
+
+/* The switch between Watch and Draw, alone at the top right of the page. */
+nav.mode {
+  justify-content: flex-end;
+}
+
+/*
+ * Draw mode's panel, in three fixed rows: what happened, the options for what is chosen, then undo and redo. The
+ * first row never grows: a long report scrolls inside it, so the controls below always stay on screen.
+ */
+.draw {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 44px 44px;
+  gap: 4px;
+  justify-items: center;
+}
+
+.draw-note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 24em;
+  min-height: 0;
+  font-size: 18px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.draw-summary {
+  margin: 0;
+  text-wrap: balance;
+}
+
+.draw-details {
+  min-height: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  font-size: 16px;
+}
+
+.draw-options,
+.draw-history {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* A row of more options than fit, such as the formations, scrolls sideways in its one row. */
+.draw-strip {
+  justify-content: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.draw-strip .kit-button {
+  flex: none;
+}
+
+.draw-options .kit-field {
+  width: 3.2em;
+}
