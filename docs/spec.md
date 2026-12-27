@@ -294,7 +294,8 @@ eventsOf(play: Play): Timeline
 momentOf(play: Play, playerId: string): number
 pathOf(play: Play, playerId: string): PathPiece[]
 suggested(play: Play): Suggestion[]
-readStroke(stroke: Stroke, from: { at: Vec; team: Team }): { path: Vec[]; route: Route | null } | null
+readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach }): { path: Vec[]; route: Route | null; shift: Vec; reached: boolean } | null
+// Attach = 'auto' | 'always' | 'never'
 setDepth(play: Play, playerId: string, action: number, depth: number): Play
 ```
 
@@ -345,7 +346,7 @@ interface Suggestion {
 | `momentOf` | The moment his job matters, for the job card and camera: the first time he receives the snap, hands off, receives a handoff, throws or catches the ball; otherwise his first sharp cut (a turn of 45° or more on a run); otherwise his first block contact; otherwise the start of his first action; otherwise `0`. |
 | `pathOf` | The line he actually travels, split by action, with times. For `run` this is the authored path with corners rounded (below). For `follow`, `block` and `guard` it is the simulated trace. |
 | `suggested` | Deterministic suggestions, ordered by player then action then kind. Same play, same list. |
-| `readStroke` | Turns a raw stroke into a path and an optional route guess. Returns `null` for a tap (stroke shorter than 1 yard). |
+| `readStroke` | Turns a raw stroke into a path and an optional route guess. Returns `null` for a tap (stroke shorter than 1 yard). `attach` (default `'auto'`) says how the path joins the player: see §7. `shift` is the translation applied (zero unless `'always'` moved it); `reached` says whether the path starts at the player. An unknown `attach` throws. |
 | `setDepth` | Moves the break of a named route to a new depth by changing the geometry: the stem stretches, everything after the break shifts by the same amount. Updates `route.depth`. Throws `RangeError` if that action is not a `run` with `route.depth`; the editor never calls it otherwise. |
 
 ### Determinism
@@ -357,7 +358,7 @@ interface Suggestion {
 
 ### Performance
 
-For 22 players each running a 200-point drawn path over about 8 seconds, in Node: a cold simulation takes under 50 ms of thread CPU time (the median of five fresh Node processes, each simulating the play once), and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). CPU time is used, not elapsed time, so other test files running alongside cannot make the gate fail. T20 checks the same play on an emulated mid-range phone profile. A heavier stress case, a full offensive line in contact with timed blocks and rushers, has a cold budget of 60 ms and the same warm budget, because most of its cold time is V8 compiling the contact code on first use.
+For 22 players each running a 200-point drawn path over about 8 seconds, in Node: a cold simulation takes under 50 ms of thread CPU time (the median of five fresh Node processes, each simulating the play once), and a warm simulation takes under 16 ms of process CPU time (median, measured in its own test file after warm-up). CPU time is used, not elapsed time, so other test files running alongside cannot make the gate fail. T20 checks the same play on an emulated mid-range phone profile. A heavier stress case, a full offensive line in contact with timed blocks and rushers, has a cold budget of 70 ms and the same warm budget, because most of its cold time is V8 compiling the contact code on first use. (It was 60 ms until #37: `main` itself measured 33–62 ms across 12 CI jobs with no engine change.)
 
 ## 6. Movement rules
 
@@ -419,7 +420,11 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 ## 7. Drawing and recognition
 
 - **A stroke is raw input.** `src/scene/` turns screen touches into field yards and passes the stroke on unchanged. It is stored on the `run` action as `stroke` and never edited afterwards.
-- **A path is processed input.** `readStroke` removes jitter and redundant points. The tolerance keeps the order of the drawing: travelling along the path from start to end stays within `STROKE_TOLERANCE` (0.5 yards, inclusive) of travelling along the stroke in the order it was drawn (Fréchet distance). So a run that doubles back keeps its backtrack. The only exception: the path's start attaches to the player if the stroke began within 1.5 yards of him and attaching does not collapse the stroke.
+- **A path is processed input.** `readStroke` removes jitter and redundant points. The tolerance keeps the order of the drawing: travelling along the path from start to end stays within `STROKE_TOLERANCE` (0.5 yards, inclusive) of travelling along the stroke in the order it was drawn (Fréchet distance). So a run that doubles back keeps its backtrack. The only exception is how the path joins the player, set by `attach`:
+  - `'auto'` (default): the first point attaches to the player if the stroke began within `ATTACH_REACH` (1.5 yards, inclusive) of him and attaching does not shrink the stroke below 1 yard.
+  - `'always'`: the whole stroke is translated by the vector from its first sample to the player, so its shape is kept and it starts at him, as long as that vector is at most `ALWAYS_REACH` (4 yards, inclusive). Beyond that the drawn start is kept and `reached` is `false`; the UI names the player. Used when a stroke begins on the pen handle.
+  - `'never'`: the drawn start is always kept.
+  Tolerance and recognition then run on the resulting line. Raw samples are never changed.
 - **Nothing is clamped or cut.** If the faithful path leaves the field or needs more than 200 points, `readStroke` still returns it and `parsePlay` reports the problem, naming the player. The editor refuses that edit and shows the problem. The simplifier is greedy, so a very long, dense stroke can occasionally need more points than the fewest possible; T19 measures this on real strokes.
 - **Strokes shorter than 1 yard are taps.** `readStroke` returns `null` only for them.
 - `readStroke` takes under 16 ms (median CPU time in Node) for a 2,000-sample stroke.
@@ -434,14 +439,14 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 
 - **Operations** are pure functions `(play, …args) => Play`. They never mutate. They return the same object when nothing changes.
 - Every operation's result passes `parsePlay`. An operation that would break the structure throws; the UI must not offer it. Plays with `checkPlay` errors are allowed: the user may be halfway through an edit.
-- **Removing something others depend on** (a player who is a follow or block target, or receives the ball) removes the dependent actions and events in the same step and returns what it removed, so the UI can say so: "Removing H also removed the throw to H."
+- **Removing something others depend on** (a player who is a follow or block target, or receives the ball) removes the dependent actions and events in the same step and returns what it removed, so the UI can say so: "Removing H also removed the throw to H." or "S no longer follows H."
 - **History** holds `{ past, present, future }`. Every operation goes through `commit(history, next, label)`. `undo` and `redo` move one step. At most 100 steps are kept.
 - **A gesture is one step.** Dragging a player shows a draft while the finger moves and commits once on release.
 - Selection, camera, time and view are never in history.
 - Accepting a suggestion commits `suggestion.next` as one step.
 - **Moving a player** (by hand or by applying a formation) carries his run paths by the same offset and shifts `route.depth` by the change in `y`. Raw strokes, guard areas and follow offsets stay as they are. If any moved route would be invalid, the whole edit is refused, naming each affected player; nothing is clamped and nothing is applied partly.
 - **Applying a formation** matches players by label, then role, preferring players already standing on a matching spot. Reapplying the same formation changes nothing.
-- **Drawing a run** starts from where the engine has him when the run begins (after any follow, block, guard or wait). If the run carries straight on from an earlier run, it starts from that run's last drawn point.
+- **Drawing a run** starts from where the engine has him when the run begins (after any follow, block, guard or wait). If the run carries straight on from an earlier run, it starts from that run's last drawn point. `drawRun(play, id, stroke, index?, { attach }?)` passes `attach` to `readStroke` and returns `shift` and `reached` with the route guess. If his position at that moment cannot be worked out, the drawn start is kept in every mode, so a problem at the first point stays visible.
 
 ## 9. Library
 
@@ -452,6 +457,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - **Files** are `.json` with the full play, strokes included.
 - **Links** carry the play in the URL fragment, `#play=…`: JSON, compressed with the browser's built-in `CompressionStream('deflate-raw')`, base64url encoded. Strokes are left out of links. A link must stay under 8,000 characters; a bigger play is offered as a file instead.
 - Input is untrusted. Decompressed size is capped at 256 KB before parsing. Text is rendered by React as text, never as HTML.
+- **Saved plays (T12).** Each committed edit is written to its own `time-it:play:…` record, then `time-it:current` is pointed at it; drag drafts are never written and startup writes nothing. A record that fails to open is listed in `time-it:damaged`, never written to again, and reported once: "Your last play could not be opened, so it was kept on this device." When another tab changes `time-it:current`, this tab says so; both tabs' records stay on disk. If storage is blocked: "Plays can't be saved on this device right now."
 - No backend and no accounts until a task asks for them.
 
 ## 10. Interface

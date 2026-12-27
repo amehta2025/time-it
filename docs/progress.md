@@ -22,9 +22,9 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T9 | Example plays | 5 | T5, T7, T8 | merged | — | #27 |
 | T10 | Migration | 5 (after T9) | T2, T9 | merged | — | #30 |
 | T11 | Player placement | 6 | T4, T8, T10 | merged | — | #32 |
-| T12 | Persistence | 6 | T10 | in progress | — | — |
+| T12 | Persistence | 6 | T10 | merged | — | #34 |
 | T13 | Drawing | 7 | T6, T11 | in progress | — | — |
-| T14 | Files and links | 7 | T12 | not started | T12 | — |
+| T14 | Files and links | 7 | T12 | in progress | — | — |
 | T15 | Player panel | 8 | T7, T13 | not started | T13 | — |
 | T16 | Ball editing | 9 | T5, T15 | not started | T15 | — |
 | T17 | Playbook | 9 | T4, T12, T14 | not started | T14 | — |
@@ -146,6 +146,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T14 · Files and links
 - **Folders:** `src/library/`, `src/App.tsx`/`src/main.tsx` (opening links only)
 - **Delivers:** export and import of `.json` files; link encoding and decoding (spec §9).
+- **Also (from T12 review), first:** a `time-it:damaged` index that is valid JSON but the wrong shape (`{}`, `"x"`, `[1]`, `null`) stops all saving with no startup notice. Leave it untouched, start a fresh index under a new key and report it once; add a test with each shape. Reword the other-tab notice so it does not overstate ("This play was changed in another tab." plus what is kept).
 - **Acceptance:** round trip of every example play through file and link gives an equal play (strokes excepted for links); oversized and malformed input is rejected with a plain message; size caps tested.
 
 ### T15 · Player panel
@@ -162,6 +163,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 ### T17 · Playbook
 - **Folders:** `src/ui/playbook/`, `src/library/`, `src/App.tsx`
 - **Delivers:** the list of plays; new from template; duplicate; rename; delete with undo.
+- **Also (from T12 review):** list every `time-it:play:…` record, including those in `time-it:damaged`, so a damaged play can be found and exported. Records are never cleaned up today (one per opened play); any cleanup is the user's choice and undoable. Replace autosave's "opened" inference (empty past and future) with an explicit open signal from the store.
 - **Acceptance:** delete can be undone; works with 100 saved plays at 390 px.
 
 ### T18 · Sharing
@@ -233,3 +235,5 @@ Anything else is escalated to the repo owner.
 - 2026-12-26 · T10 merged (#30, squashed) after two Claude review rounds (the Codex reviewer hit its usage limit): short straight runs drawn as authored, overlapping timeline labels hidden, Counter's lineman runs end in block bars, job-to-why switch tested. The app now runs on the version 1 engine; the legacy engine and version 0 plays are gone. Spec §10, §11 and §14 updated. T11 starts; T12 starts when the engine agent finishes the defender-facing fix (#29, in review, hip-flip hysteresis being added).
 - 2026-12-27 · Defender facing merged (#29, squashed) after two Claude review rounds: defenders backpedal and shuffle facing the play, with hysteresis so hips do not flip; positions unchanged; one reference image updated. Spec §6 updated. Interleaved timing showed no performance regression; the 60 ms cold interactions gate has little headroom on any commit and goes to the engine agent.
 - 2026-12-27 · T11 merged (#32, squashed, CI re-run after #29) after two Codex review rounds: a refused drop changes nothing, undo cannot be replayed by a stale field, undo and redo stay on screen, every refusal is named, scene and ui reach the editor only through the store. T12 and T13 start.
+- 2026-12-27 · Engine follow-ups merged: #36 (backpedal re-entry test), #37 (full-line cold budget 70 ms on 12-job evidence), #35 (readStroke attach option: 'always' translates a pen-handle stroke to start at the player, capped at 4 yd), #38 (plainer edit messages). Spec §5, §6, §7 and §8 updated.
+- 2026-12-27 · T12 merged (#34, squashed) after two Claude review rounds: the alert no longer covers Draw and Watch, one plain sentence for every restore failure, damaged records indexed and never overwritten, other-tab changes reported. Spec §9 updated. T14 starts, first with the wrong-shaped index fix; T17 notes added.
