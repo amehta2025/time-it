@@ -37,11 +37,17 @@ function look(position: Vector3, focus: Vector3, fov: number): Pose {
   return { focus, yaw: Math.atan2(d.x, -d.z), pitch: Math.atan2(-d.y, Math.hypot(d.x, d.z)), zoom: Math.log(d.length()), fov }
 }
 
-/** Straight down, far enough away to fit the content. */
-export function pagePose({ width, height }: Screen): Pose {
+/**
+ * Straight down, far enough away to fit the content. With `panel`, the content fits in the screen above a panel
+ * that many pixels tall, as in Draw mode, where the panel stays up while you work on the page.
+ */
+export function pagePose({ width, height }: Screen, panel = 0): Pose {
   const fov = 28
-  const visible = Math.max(CONTENT.top - CONTENT.bottom, (CONTENT.width * height) / width)
-  const middle = (CONTENT.top + CONTENT.bottom) / 2
+  const free = height - panel
+  const fits = Math.max(CONTENT.top - CONTENT.bottom, (CONTENT.width * free) / width)
+  // Yards per pixel stay the same across the whole screen, so the picture's middle sits half a panel lower.
+  const visible = (fits * height) / free
+  const middle = (CONTENT.top + CONTENT.bottom) / 2 - ((panel / 2) * fits) / free
   const up = visible / 2 / Math.tan((fov / 2) * rad)
   return { focus: new Vector3(0, 0, -middle), yaw: 0, pitch: Math.PI / 2, zoom: Math.log(up), fov }
 }

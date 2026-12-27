@@ -56,3 +56,43 @@ nav .kit-button {
 .timeline .speed {
   font-size: 19px;
 }
+
+/* The switch between Watch and Draw, alone at the top right of the page. */
+nav.mode {
+  justify-content: flex-end;
+}
+
+/* Draw mode's panel: a note, the options for what is chosen, then undo and redo. */
+.draw {
+  display: grid;
+  grid-template-rows: 1fr auto 44px;
+  gap: 4px;
+  justify-items: center;
+}
+
+.draw-note {
+  align-self: center;
+  max-width: 24em;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.draw-options,
+.draw-history {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+}
+
+.draw-wrap {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.draw-options .kit-field {
+  width: 3.2em;
+}

@@ -1,8 +1,11 @@
 import { create } from 'zustand'
-import { eventsOf, parsePlay, type Play } from './engine'
+import { commit, historyOf, redo, undo, type History } from './editor'
+import { eventsOf, parsePlay, type Play, type Vec } from './engine'
 import { dagger } from './plays/v1/dagger'
 
 export type View = 'page' | 'player' | 'sideline'
+/** Watch plays the play. Draw changes it. */
+export type Mode = 'watch' | 'draw'
 
 /** A short wait before the snap, so there is time to look around. */
 export const BEFORE_SNAP = -0.8
@@ -11,7 +14,18 @@ export const PANEL_HEIGHT = 208
 const REWIND_SPEED = 5
 
 export interface State {
+  /**
+   * The play on screen: the present of `history`, or a draft of it while a finger is still moving (a drag shows a
+   * draft and commits once, on release).
+   */
   play: Play
+  /** Every committed edit, for undo and redo. Only plays: selection, camera, time and view never go in it. */
+  history: History
+  mode: Mode
+  /** In Draw mode, the player whose options are showing, or nobody. Never in history. */
+  chosen: string | null
+  /** In Draw mode, where a tap on empty paper offered to add a player, or nowhere. */
+  addAt: Vec | null
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -28,6 +42,24 @@ export interface State {
   seek: (t: number) => void
   /** Moves the clock forward by a slice of real time. */
   tick: (seconds: number) => void
+  /** Opens `play` with a fresh history, on the page in Watch mode. */
+  open: (play: Play) => void
+  /** Goes to Draw mode: the flat page, the clock stopped at the snap. */
+  draw: () => void
+  /** Back to Watch mode, on the page. */
+  watch: () => void
+  /** In Draw mode: chooses a player, or nobody. Closes any offer to add one. */
+  choose: (id: string | null) => void
+  /** In Draw mode: offers to add a player at `at`, or withdraws the offer. */
+  offerAdd: (at: Vec | null) => void
+  /** Shows `draft` without committing it, for a gesture in progress. */
+  preview: (draft: Play) => void
+  /** Drops any draft and shows the committed play again. */
+  cancel: () => void
+  /** Commits `next` as one step called `label`. Throws `EditError` if it would break the play. */
+  edit: (next: Play, label: string) => void
+  undo: () => void
+  redo: () => void
 }
 
 /** A built-in play, checked. A built-in that fails the check is a bug, so it stops the app loudly. */
@@ -43,10 +75,24 @@ export function firstPick(play: Play): string {
   return thrown ?? play.players.find((p) => p.team === 'offense')?.id ?? play.players[0].id
 }
 
+/**
+ * The parts of the state that follow from a new present play: the play itself, and selections that still name a
+ * player in it. A removed player's view falls back to the first pick; a removed choice to nobody.
+ */
+function showing(s: State, history: History): Partial<State> {
+  const play = history.present
+  const has = (id: string | null) => id !== null && play.players.some((p) => p.id === id)
+  return { history, play, selected: has(s.selected) ? s.selected : firstPick(play), chosen: has(s.chosen) ? s.chosen : null }
+}
+
 const play = builtIn(dagger)
 
 export const useStore = create<State>()((set) => ({
   play,
+  history: historyOf(play),
+  mode: 'watch',
+  chosen: null,
+  addAt: null,
   view: 'page',
   selected: firstPick(play),
   t: 0,
@@ -79,4 +125,16 @@ export const useStore = create<State>()((set) => ({
       if (t > 0) return { t }
       return s.view === 'page' ? { t: 0, clock: 'stopped' } : { t: BEFORE_SNAP, clock: 'playing' }
     }),
+  open: (next) => set({
+    play: next, history: historyOf(next), selected: firstPick(next), mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null,
+  }),
+  draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null }),
+  watch: () => set((s) => ({ mode: 'watch', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, play: s.history.present })),
+  choose: (id) => set({ chosen: id, addAt: null }),
+  offerAdd: (at) => set({ addAt: at, chosen: null }),
+  preview: (draft) => set({ play: draft }),
+  cancel: () => set((s) => ({ play: s.history.present })),
+  edit: (next, label) => set((s) => showing(s, commit(s.history, next, label))),
+  undo: () => set((s) => showing(s, undo(s.history))),
+  redo: () => set((s) => showing(s, redo(s.history))),
 }))

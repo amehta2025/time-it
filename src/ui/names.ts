@@ -36,6 +36,15 @@ export function nameOf(play: Play, player: Player): string {
   return name
 }
 
+/** A label nobody on his team has yet: the next free letter on offense, "D1", "D2" and so on on defense. */
+export function freeLabel(play: Play, team: Team): string {
+  const used = new Set(play.players.filter((p) => p.team === team).map((p) => p.label))
+  if (team === 'offense') {
+    for (const letter of 'XZYHFABEGJKMNPRSTUVW') if (!used.has(letter)) return letter
+  }
+  for (let n = 1; ; n++) if (!used.has(`D${n}`)) return `D${n}`
+}
+
 /** The players in picking order: offense with the line last, then defense, each in the play's order. */
 export function pickingOrder(play: Play): Player[] {
   const offense = play.players.filter((p) => p.team === 'offense')

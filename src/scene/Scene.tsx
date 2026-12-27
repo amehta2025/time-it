@@ -1,6 +1,8 @@
 import { Canvas } from '@react-three/fiber'
 import { useStore } from '../store'
+import { Chosen } from './Chosen'
 import { Director } from './Director'
+import { DrawGestures } from './DrawGestures'
 import { Notebook } from './Notebook'
 import { Players } from './Players'
 
@@ -19,6 +21,8 @@ export function Scene() {
       <Director />
       <Notebook />
       <Players />
+      <Chosen />
+      <DrawGestures />
     </Canvas>
   )
 }

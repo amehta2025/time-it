@@ -199,3 +199,30 @@
   border-radius: 48% 52% 50% 50%;
   background: var(--paper);
 }
+
+/* A short line of text on a pen underline. At least 44 px tall, 18 px type. */
+.kit-field {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 2px 4px;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 20px;
+  text-align: center;
+  text-transform: inherit;
+}
+
+.kit-field:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* A button that cannot be used right now: fainter ink, and it ignores taps. */
+.kit-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
