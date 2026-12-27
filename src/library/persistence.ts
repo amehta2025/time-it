@@ -133,9 +133,15 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
     if (!key.startsWith(PREFIX) || !next.record || !next.play || storage.getItem(key) !== json) {
       throw new Error('The saved play changed.')
     }
-    storage.setItem(CURRENT, key)
+    // A longer key may not fit at quota. The record is already safe on disk.
+    // Bind edits to it now and retry the pointer with the next successful save.
     record = next.record
-    return next.play
+    try {
+      storage.setItem(CURRENT, key)
+      return { play: next.play, remembered: true }
+    } catch {
+      return { play: next.play, remembered: false }
+    }
   }
 
   return { play: restored.play, problems: restored.problems, save, watch, select, active: () => record?.key, detach: () => { record = undefined } }

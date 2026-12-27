@@ -78,3 +78,24 @@ it('copies a maximum length name into a distinct valid record without changing t
   expect(copy.players).not.toBe(source.players)
   expect(source.name).toBe('a'.repeat(60))
 })
+
+it('opens a saved record when its pointer cannot fit and retries on the next save', () => {
+  const storage = disk()
+  const session = autosave(() => storage)
+  session.save(original)
+  const first = session.active()!
+  const key = first + '-longer'
+  const second = { ...original, name: 'Second' }
+  const json = JSON.stringify(second)
+  storage.setItem(key, json)
+  const write = storage.setItem
+  storage.setItem = () => { throw new Error('Quota') }
+  expect(session.select(key, json)).toEqual({ play: second, remembered: false })
+  expect(session.active()).toBe(key)
+  expect(storage.getItem(CURRENT)).toBe(first)
+  storage.setItem = write
+  expect(session.save({ ...second, name: 'Edited' })).toBeNull()
+  expect(storage.getItem(CURRENT)).toBe(key)
+  expect(storage.getItem(first)).toBe(JSON.stringify(original))
+  expect(autosave(() => storage).play?.name).toBe('Edited')
+})

@@ -20,11 +20,10 @@ export default function App() {
   const [book, setBook] = useState(false)
   const onPage = useStore(s => s.view === 'page')
   const restoring = useRef(false)
-  // A deliberate discard ends the guard, but only a successful save clears the notice.
-  const unsaved = useRef(false)
   const [storageProblems, setStorageProblems] = useState(session.problems)
   const [linkProblems, setLinkProblems] = useState<string[]>([])
   const problems = [...linkProblems, ...storageProblems]
+  const [forgotten, setForgotten] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
   const [changedElsewhere, setChangedElsewhere] = useState(false)
@@ -33,12 +32,12 @@ export default function App() {
     const fresh = opened !== previous.opened
     if (restoring.current || (!fresh && history.present === previous.history.present)) return
     const problem = session.save(history.present, fresh)
-    unsaved.current = problem !== null
+    if (!problem) setForgotten(false)
     setFailure(problem)
   }), [])
 
   function guard(action: () => void) {
-    if (unsaved.current) setProceed(() => action)
+    if (failure) setProceed(() => action)
     else action()
   }
 
@@ -107,8 +106,11 @@ export default function App() {
           restore={(entry) => {
             restoring.current = true
             try {
-              useStore.getState().open(session.select(entry.key, entry.json))
-              unsaved.current = false
+              const { play, remembered } = session.select(entry.key, entry.json)
+              useStore.getState().open(play)
+              setForgotten(!remembered)
+              // A failed edit can reach this point only through Open anyway.
+              setFailure(null)
             } finally {
               restoring.current = false
             }
@@ -119,7 +121,7 @@ export default function App() {
         setProceed(undefined)
         proceed()
       }} />}
-      {(problems.length > 0 || failure || changedElsewhere) && (
+      {(problems.length > 0 || failure || forgotten || changedElsewhere) && (
         <aside role="alert" style={{
           position: 'fixed', inset: 'calc(60px + env(safe-area-inset-top)) 12px auto', zIndex: 100,
           maxHeight: '40dvh', overflowY: 'auto', overflowWrap: 'anywhere', padding: '8px 16px',
@@ -128,6 +130,7 @@ export default function App() {
           {problems.length > 0 && <strong>{problems[0]}</strong>}
           {problems.slice(1).map((message, i) => <div key={i}>{message}</div>)}
           {failure && <div>{failure}</div>}
+          {forgotten && <div>This play opened, but reloading may reopen the previous play.</div>}
           {changedElsewhere && !failure && <div>This play was changed in another tab. This tab keeps its own copy.</div>}
           {(problems.length > 0 || changedElsewhere) && <Button look="link" onClick={() => {
             setLinkProblems([])

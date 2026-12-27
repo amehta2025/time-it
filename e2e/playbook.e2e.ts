@@ -216,6 +216,13 @@ test('a quota failure protects the live edit through open, duplicate, templates 
   await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
   const label = page.getByRole('textbox', { name: 'Label' })
   await page.evaluate(() => {
+    // Make Mesh's key strictly longer than Dagger's regardless of the random digits.
+    const key = Object.keys(localStorage).find(k => k.startsWith('time-it:play:') &&
+      k !== localStorage.getItem('time-it:current'))!
+    localStorage.setItem(key + '-'.repeat(64), localStorage.getItem(key)!)
+    localStorage.removeItem(key)
+  })
+  const fillStorage = () => page.evaluate(() => {
     let length = 0
     for (let size = 8 * 1024 * 1024; size >= 1; size /= 2) {
       try {
@@ -226,6 +233,7 @@ test('a quota failure protects the live edit through open, duplicate, templates 
       }
     }
   })
+  await fillStorage()
   await label.fill('WWW')
   await label.press('Enter')
   await expect(page.getByRole('alert')).toContainText('Could not save')
@@ -263,7 +271,7 @@ test('a quota failure protects the live edit through open, duplicate, templates 
   await tap(/^Mesh /)
   await tap('Watch')
   await tap('Open anyway')
-  await expect(page.getByRole('alert')).toContainText('Could not save')
+  await expect(page.getByRole('alert')).toHaveText('This play opened, but reloading may reopen the previous play.')
   await expect(page.getByRole('img', { name: /notebook.*Mesh/ })).toBeVisible()
   await page.evaluate(() => localStorage.removeItem('fill'))
   await tap('Plays')
@@ -274,4 +282,18 @@ test('a quota failure protects the live edit through open, duplicate, templates 
   await tap('Back')
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(await saves(page)).toContainEqual(expect.stringContaining('"name":"Saved again"'))
+  // The next switch is to the shorter key. Only the edit fails, so no notice remains after discard.
+  await fillStorage()
+  await tap('Plays')
+  await tap(/^Saved again Open now/)
+  await tap('Rename')
+  await page.getByLabel('Play name').fill('This longer name will not fit')
+  await tap('Save name')
+  await expect(page.getByRole('alert')).toContainText('Could not save')
+  await tap('Plays')
+  await tap(/^Dagger /)
+  await tap('Watch')
+  await tap('Open anyway')
+  await expect(page.getByRole('img', { name: /notebook.*Dagger/ })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
