@@ -596,3 +596,37 @@ it('applies the same translation to the end even when drawn back to the player',
   expect(readStroke({ points: [[2.5, 0, 0], [2, 0, 1]] }, from)).toBeNull()
   expect(() => readStroke({ points: [] }, { ...from, attach: 'sometimes' as 'auto' })).toThrow(RangeError)
 })
+
+describe('pen handle reach in yards', () => {
+  const from = { at: p(0, 0), team: 'offense', attach: 'always' } as const
+  const stroke: Stroke = { points: [[5.6, 0, 0], [5.6, 5, 0.5], [5.6, 10, 1]] }
+
+  it('translates a phone handle only with sufficient reach', () => {
+    const original = structuredClone(stroke)
+    const kept = readStroke(stroke, from)
+    expect(kept).toMatchObject({ reached: false, shift: p(0, 0), path: [p(5.6, 0), p(5.6, 10)] })
+    expect(readStroke(stroke, { ...from, reach: 4 })).toEqual(kept)
+    const shifted = readStroke(stroke, { ...from, reach: 7 })
+    expect(shifted).toMatchObject({ reached: true, shift: p(-5.6, 0), path: [p(0, 10)] })
+    expect(readStroke(stroke, { ...from, reach: 5.6 })).toEqual(shifted)
+    expect(readStroke(stroke, { ...from, reach: 5.599 })).toEqual(kept)
+    expect(stroke).toEqual(original)
+  })
+
+  it('can also restrict attachment inside the default four yards', () => {
+    const near: Stroke = { points: [[2, 0, 0], [2, 10, 1]] }
+    expect(readStroke(near, from)?.reached).toBe(true)
+    expect(readStroke(near, { ...from, reach: 1 })?.reached).toBe(false)
+  })
+
+  it.each([0, -1, NaN, Infinity, -Infinity])('rejects invalid reach %s for always', reach => {
+    expect(() => readStroke(stroke, { ...from, reach })).toThrow(RangeError)
+  })
+
+  it.each(['auto', 'never'] as const)('ignores reach for %s', attach => {
+    const options = { ...from, attach }
+    for (const reach of [0, NaN, 7]) {
+      expect(readStroke(stroke, { ...options, reach })).toEqual(readStroke(stroke, options))
+    }
+  })
+})

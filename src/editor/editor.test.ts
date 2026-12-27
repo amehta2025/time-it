@@ -511,6 +511,13 @@ describe('explicit attachment at a joined run', () => {
     }
   })
 
+  it('passes the handle reach in yards through to a joined run', () => {
+    const stroke: Stroke = frozen({ points: [[-4.4, 5, 0], [-4.4, 15, 1]] })
+    const result = drawRun(play, 'X', stroke, undefined, { attach: 'always', reach: 7 })
+    expect(result).toMatchObject({ ok: true, reached: true, shift: { x: -5.6, y: 0 } })
+    expect(result?.ok && result.play.players[1].actions![1]).toEqual({ do: 'run', path: [{ x: -10, y: 15 }], stroke })
+  })
+
   it.each(['auto', 'always', 'never'] as const)('retains an unresolved start under %s', attach => {
     // An open-ended action leaves no usable origin. Only the first sample
     // is outside the field, so dropping it would hide the path problem.

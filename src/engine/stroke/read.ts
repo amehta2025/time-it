@@ -24,7 +24,7 @@ const MOST_POINTS = 200
  *
  * - A stroke under TAP_LENGTH returns null. The raw samples never change.
  * - Auto replaces only the first sample within ATTACH_REACH unless that would collapse the stroke.
- * - Always moves the entire line by the origin offset within ALWAYS_REACH. Farther away, it keeps
+ * - Always moves the entire line by the origin offset within reach (default ALWAYS_REACH). Farther away, it keeps
  *   the drawn start, just like never. Only this translation yields a nonzero shift.
  * - reached means the path attached and omits its implicit origin. Cleanup preserves the order
  *   and shape of the resulting line within STROKE_TOLERANCE, including backtracks.
@@ -35,11 +35,14 @@ const MOST_POINTS = 200
  *
  * The stroke itself is not changed and is not part of the result. The caller stores it as it was drawn.
  */
-export function readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach }): {
+export function readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach; reach?: number }): {
   path: Vec[]; route: Route | null; shift: Vec; reached: boolean
 } | null {
-  const { at, team, attach = 'auto' } = from
+  const { at, team, attach = 'auto', reach = ALWAYS_REACH } = from
   if (attach !== 'auto' && attach !== 'always' && attach !== 'never') throw new RangeError('Unknown stroke attachment.')
+  if (attach === 'always' && (!Number.isFinite(reach) || reach <= 0)) {
+    throw new RangeError('Stroke reach must be a positive finite number of yards.')
+  }
   const drawn = stroke.points.map(([x, y]) => ({ x, y }))
   if (lengthOf(drawn) < TAP_LENGTH) return null
 
@@ -47,7 +50,7 @@ export function readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?:
   let reached = false
   const shift = { x: 0, y: 0 }
   const gap = distance(drawn[0], at)
-  if (attach === 'always' && gap <= ALWAYS_REACH) {
+  if (attach === 'always' && gap <= reach) {
     shift.x = at.x - drawn[0].x
     shift.y = at.y - drawn[0].y
     line = drawn.map(({ x, y }) => ({ x: x + shift.x, y: y + shift.y }))
