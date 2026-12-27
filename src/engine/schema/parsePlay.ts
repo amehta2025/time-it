@@ -117,14 +117,19 @@ function shapeError(input: unknown, issue: z.core.$ZodIssue): Problem {
   else if ((issue.code === 'too_small' || issue.code === 'too_big') && where.at(-2) === 'area') {
     message = 'Give the guard area two x and two y coordinates.'
   } else if (where.includes('stroke')) message = 'Each stroke sample needs two coordinates and a nonnegative time.'
-  else if (field === 'x' || field === 'y' || where.includes('area')) message = where.includes('offset')
-    ? 'Use numbers for both offset coordinates.' : 'Keep both coordinates on the field.'
+  else if (where.includes('area')) message = 'The guard area extends off the field.'
+  else if (where.includes('path')) message = 'The run goes off the field.'
+  else if (where.includes('offset')) message = 'Use numbers for both offset coordinates.'
   else if (field === 'do') message = 'Choose run, wait, follow, block or guard.'
   else if (field === 'type') message = 'Choose snap, handoff or throw.'
   if (where[0] === 'players' && typeof where[1] === 'number') {
     const fallback = 'Player ' + (where[1] + 1)
     if (!player?.label || field === 'label') player = { ...player, label: fallback }
     if (field === 'id') player = { label: player.label }
+  }
+  if (player && where.includes('start') && (field === 'x' || field === 'y') &&
+      (issue.code === 'too_small' || issue.code === 'too_big')) {
+    return error('invalid-field', where, player.label + ' starts off the field.', { id: player.id })
   }
   return error('invalid-field', where, message, player)
 }

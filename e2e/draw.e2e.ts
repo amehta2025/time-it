@@ -101,7 +101,7 @@ test.describe('Draw mode', () => {
     await press(button(page, 'Remove'), info)
     // The free safety follows X, and the quarterback throws to him.
     await expect(note(page)).toContainText('Removed X.')
-    await expect(note(page)).toContainText('Removing X also removed FS following X.')
+    await expect(note(page)).toContainText('FS no longer follows X.')
     await expect(note(page)).toContainText('Removing X also removed the throw to X.')
     await press(button(page, 'Undo Remove X'), info)
     // The report went with the removal: the panel no longer says X was removed.
@@ -119,7 +119,7 @@ test.describe('Draw mode', () => {
     const from = await spotOnPage(page, 'X', { draw: true })
     await drag(page, from, await pointOnPage(page, 10, -1.2, { draw: true }), info)
     await expect(note(page)).toContainText('Not changed.')
-    await expect(page.getByRole('list', { name: 'Problems' })).toContainText(/^X: /)
+    await expect(page.getByRole('list', { name: 'Problems' })).toContainText('X: The run goes off the field.')
     await expect(button(page, 'Undo')).toBeDisabled()
     await settled(page)
     await tapAt(page, await empty(page), info)

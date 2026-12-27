@@ -121,8 +121,8 @@ export function removePlayer(play: Play, id: string): { play: Play; removed: Rem
     if (!p.actions?.some(a => (a.do === 'follow' || a.do === 'block') && a.target === id)) return p
     const actions = p.actions.filter((a, i) => {
       if ((a.do !== 'follow' && a.do !== 'block') || a.target !== id) return true
-      const doing = a.do === 'follow' ? 'following' : 'blocking'
-      removed.push({ kind: 'action', player: p.id, index: i, action: a, message: `Removing ${gone.label} also removed ${p.label} ${doing} ${gone.label}.` })
+      const verb = a.do === 'follow' ? 'follows' : 'blocks'
+      removed.push({ kind: 'action', player: p.id, index: i, action: a, message: `${p.label} no longer ${verb} ${gone.label}.` })
       return false
     })
     return { ...p, actions }
