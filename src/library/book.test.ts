@@ -40,7 +40,7 @@ it('orders edits independently of the open pointer and binds edits to the select
   expect(storage.getItem(dateKey(second))).toBeNull()
 })
 
-it('never overwrites or deletes another tab changes or renames a protected save', async () => {
+it('never overwrites or deletes changes made in another tab or renames a protected save', async () => {
   const storage = disk()
   const session = autosave(() => storage)
   session.save(original)
