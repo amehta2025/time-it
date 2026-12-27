@@ -100,7 +100,7 @@ describe('every operation leaves its input alone and gives a valid play', () => 
 describe('edits that would break the play throw, naming the player', () => {
   const refused: [string, (play: Play) => unknown, string][] = [
     ['a defensive role on offense', p => setRole(p, 'X', 'CB'), 'X: CB is not a role on offense.'],
-    ['a start off the field', p => movePlayer(p, 'X', { x: -40, y: 0 }), 'X: Keep both coordinates on the field.'],
+    ['a start off the field', p => movePlayer(p, 'X', { x: -40, y: 0 }), 'X starts off the field.'],
     ['an action after an open-ended one', p => addAction(p, 'CB', { do: 'wait', for: 1 }), 'CB: Set a duration before adding another action.'],
     ['a follow loop', p => changeAction(changeAction(p, 'X', 0, { do: 'follow', target: 'H', for: 1 }), 'H', 0, { do: 'follow', target: 'X' }), 'H: Following X creates a loop.'],
     ['blocking a teammate', p => changeAction(p, 'LT', 0, { do: 'block', target: 'QB' }), 'LT: Choose an opponent to block.'],
@@ -140,7 +140,7 @@ describe('removing a player', () => {
   it('removes what depended on him in the same step and says so', () => {
     const { play, removed } = edited(p => removePlayer(p, 'H'), firstOf)
     expect(removed.map(r => r.message)).toEqual([
-      'Removing H also removed S following H.',
+      'S no longer follows H.',
       'Removing H also removed the throw to H.',
     ])
     expect(play.players.map(p => p.id)).not.toContain('H')
@@ -161,7 +161,7 @@ describe('removing a player', () => {
     const { removed } = edited(p => removePlayer(p, 'LB'), firstOf)
     expect(removed).toEqual([{
       kind: 'action', player: 'LT', index: 0, action: { do: 'block', target: 'LB' },
-      message: 'Removing LB also removed LT blocking LB.',
+      message: 'LT no longer blocks LB.',
     }])
   })
 
@@ -221,7 +221,7 @@ describe('players and actions', () => {
     }
     expect(error).toBeInstanceOf(EditError)
     expect((error as EditError).problems.every(p => p.player === 'X')).toBe(true)
-    expect((error as EditError).problems.map(p => p.message)).toContain('X: Keep both coordinates on the field.')
+    expect((error as EditError).problems.map(p => p.message)).toContain('X: The run goes off the field.')
     expect(play).toEqual(before)
     // One yard wider still fits, and the whole route moves with him.
     expect(movePlayer(play, 'X', { x: -21, y: -1 }).players[1].actions).toEqual([
@@ -431,7 +431,7 @@ describe('applyFormation', () => {
     const problems = (error as EditError).problems
     expect(new Set(problems.map(p => p.player))).toEqual(new Set(['X', 'H']))
     expect(problems.map(p => p.message)).toEqual(expect.arrayContaining([
-      'X: Keep both coordinates on the field.', 'H: Keep both coordinates on the field.',
+      'X: The run goes off the field.', 'H: The run goes off the field.',
     ]))
     // Nothing was applied, not even the quarterback's move, which on its own would fit.
     expect(play).toEqual(before)

@@ -89,7 +89,7 @@ describe('Draw mode', () => {
     expect(s().history.past).toHaveLength(0)
     expect(s().undoing).toBeNull()
     expect(s().report).toMatchObject({ refused: true })
-    expect(s().report!.details.join(' ')).toMatch(/^X: /)
+    expect(s().report!.details).toContain('X starts off the field.')
   })
 
   it('drops a draft that is abandoned', () => {
@@ -117,7 +117,7 @@ describe('Draw mode', () => {
     s().remove('X')
     expect(s().chosen).toBeNull()
     expect(s().report).toMatchObject({ summary: 'Removed X.', refused: false })
-    expect(s().report!.details).toContain('Removing X also removed FS following X.')
+    expect(s().report!.details).toContain('FS no longer follows X.')
     // X was the first pick in Watch; the view falls back to another player who is still there.
     expect(s().play.players.some((p) => p.id === s().selected)).toBe(true)
     s().undo()
