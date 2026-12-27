@@ -9,6 +9,8 @@ export interface Mark {
   text?: string
   /** Draw it taller, in the accent. */
   strong?: boolean
+  /** Its label gives way to any other label it would overlap. */
+  yields?: boolean
 }
 
 export interface ScrubberProps {
@@ -25,7 +27,8 @@ export interface ScrubberProps {
 
 /**
  * A hand-drawn line with marks and a thumb you drag. The value runs from 0 to `max`. When two labels would overlap,
- * the later one is left out and only its tick shows.
+ * the later one, or one that yields, is left out and only its tick shows. Pass the same `marks` array while nothing
+ * changes: a new array measures the labels again.
  */
 export function Scrubber({ label, value, max, step, valueText, marks, onScrub }: ScrubberProps) {
   const box = useRef<HTMLDivElement>(null)
@@ -35,17 +38,23 @@ export function Scrubber({ label, value, max, step, valueText, marks, onScrub }:
     const el = box.current
     if (!el) return
     const measure = () => {
-      const spans = [...el.querySelectorAll<HTMLElement>('.kit-mark')].map((span) => {
+      const spans = [...el.querySelectorAll<HTMLElement>('.kit-mark')].map((span, i) => {
         const r = span.getBoundingClientRect()
-        return { left: r.left, right: r.right, text: Boolean(span.textContent) }
+        return { left: r.left, right: r.right, text: Boolean(span.textContent), yields: marks[i]?.yields }
       })
       const next = quietLabels(spans)
       setQuiet((old) => (old.length === next.length && old.every((q, i) => q === next[i]) ? old : next))
     }
     measure()
+    // Labels are measured in the notebook font, which may still be loading the first time.
+    let live = true
+    void document.fonts.ready.then(() => live && measure())
     const watch = new ResizeObserver(measure)
     watch.observe(el)
-    return () => watch.disconnect()
+    return () => {
+      live = false
+      watch.disconnect()
+    }
   }, [marks, max])
 
   return (

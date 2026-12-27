@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { eventsOf, momentOf, type Play } from '../engine'
 import { useStore } from '../store'
 import { Button, Scrubber } from './kit'
@@ -27,6 +28,12 @@ export function Timeline() {
   const speed = useStore((s) => s.speed)
   const { seek, togglePlay, toggleSpeed } = useStore.getState()
   const { end } = eventsOf(play)
+  // The same marks every frame while the play and player stay the same, so the labels are not measured again.
+  // "Start" gives way to a ball event right after the snap: the event says more.
+  const marks = useMemo(
+    () => [{ at: 0, text: 'Start', yields: true }, ...ballMarks(play), { at: momentOf(play, selected), strong: true }],
+    [play, selected],
+  )
 
   return (
     <div className="timeline">
@@ -41,11 +48,7 @@ export function Timeline() {
         max={end}
         step={0.01}
         valueText={`${t.toFixed(1)} seconds`}
-        marks={[
-          { at: 0, text: 'Start' },
-          ...ballMarks(play),
-          { at: momentOf(play, selected), strong: true },
-        ]}
+        marks={marks}
         onScrub={seek}
       />
       <Button className="speed" onClick={toggleSpeed} aria-label={speed === 1 ? 'Full speed' : 'Half speed'}>
