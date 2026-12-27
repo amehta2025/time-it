@@ -1,7 +1,8 @@
 import { FORMATIONS } from '../plays/formations'
-import { PANEL_HEIGHT, useStore, type Report } from '../store'
-import { BottomPanel, Button, TextField } from './kit'
+import { DRAW_PANEL_HEIGHT, useStore, type Report } from '../store'
+import { BottomPanel, Button } from './kit'
 import { nameOf, routeWords } from './names'
+import { PlayerDetails } from './PlayerPanel'
 
 /** What the panel says when nothing else needs saying. */
 const HINT = 'Tap a player to choose him, drag to move him. Tap the paper to add one.'
@@ -36,9 +37,11 @@ export function DrawPanel() {
   const suggestion = useStore((s) => s.suggestion)
   const undoing = useStore((s) => s.undoing)
   const redoing = useStore((s) => s.redoing)
-  const { add, remove, relabel, lineUp, choose, undo, redo, acceptRoute, dismissRoute, showFormations } = useStore.getState()
+  const { add, lineUp, choose, undo, redo, acceptRoute, dismissRoute, showFormations } = useStore.getState()
   const formations = useStore((s) => s.listing)
   const player = play.players.find((p) => p.id === chosen)
+  // He has a pen only when a run can follow what he already does (not after an open-ended follow, block or guard).
+  const penned = useStore((s) => (s.chosen ? s.originOf(s.chosen) !== null : false))
 
   let options
   if (suggestion) {
@@ -66,21 +69,7 @@ export function DrawPanel() {
       </div>
     )
   } else if (player) {
-    options = (
-      <div className="draw-options" role="group" aria-label={nameOf(play, player)}>
-        {/* Keyed to the player and his label, so nothing half-written carries over to another player or play. */}
-        <TextField
-          key={`${player.id} ${player.label}`}
-          label="Label"
-          value={player.label}
-          maxLength={3}
-          size={3}
-          onCommit={(label) => relabel(player.id, label.trim().toUpperCase())}
-        />
-        <Button look="link" onClick={() => remove(player.id)}>Remove</Button>
-        <Button look="link" onClick={() => choose(null)}>Done</Button>
-      </div>
-    )
+    options = <PlayerDetails play={play} player={player} />
   } else {
     options = (
       <div className="draw-options">
@@ -92,13 +81,13 @@ export function DrawPanel() {
   const offered = suggestion && play.players.find((p) => p.id === suggestion.id)
   const fallback = offered
     ? `${offered.label}'s run looks like ${routeWords(suggestion.route)}. Name it?`
-    : addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. Drag him to move him, or draw from the pen.` : HINT
+    : addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. ${penned ? 'Drag him to move him, or draw from the pen.' : 'Drag him to move him.'}` : HINT
   return (
-    <BottomPanel className="draw" label="Draw" height={PANEL_HEIGHT}>
+    <BottomPanel className="draw" label="Draw" height={DRAW_PANEL_HEIGHT}>
       <div className="draw-note" aria-live="polite">
         <Said report={report} fallback={fallback} />
       </div>
-      {options}
+      <div className="draw-body">{options}</div>
       <div className="draw-history">
         <Button look="link" onClick={undo} disabled={!undoing} aria-label={undoing ? `Undo ${undoing}` : 'Undo'}>Undo</Button>
         <Button look="link" onClick={redo} disabled={!redoing} aria-label={redoing ? `Redo ${redoing}` : 'Redo'}>Redo</Button>

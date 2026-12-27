@@ -157,13 +157,17 @@ test.describe('Watch', () => {
     await settled(page)
     expect(await time(page), 'time stays where the drag left it').toBe(dragged)
 
-    // Played to the end at full speed, the clock stops by itself. Start a second and a half before the end, whatever
-    // the play's length: software WebGL runs slower than real time.
+    // Played to the end at full speed, the clock stops by itself. Start 0.3 s before the end, whatever the play's
+    // length: software WebGL can draw only a few frames a second, and each frame moves the clock at most 0.05 s, so a
+    // longer stretch can outlast the wait. The test waits on the clock reaching the end, not on a number of frames.
     await press(page.getByRole('button', { name: 'Half speed' }), info)
-    await stopAt(page, Math.floor((end - 1.5) * 100) / 100, info)
+    await stopAt(page, Math.floor((end - 0.3) * 100) / 100, info)
     await press(play, info)
-    await expect(play).toBeVisible()
     // The timeline moves in steps of a hundredth of a second, so the last step is within 0.01 of the end.
+    await expect.poll(async () => Math.abs((await time(page)) - end), { message: 'the clock reaches the end' }).toBeLessThan(0.01)
+    // And there it stops by itself: Play shows again, and the time stays at the end.
+    await expect(play).toBeVisible()
+    await settled(page)
     expect(Math.abs((await time(page)) - end)).toBeLessThan(0.01)
 
     // Space plays and pauses too.

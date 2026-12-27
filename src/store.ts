@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import {
   addPlayer, applyFormation, changeAction, commit, drawRun, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer,
-  removePlayer, runOrigin, undo, undoLabel, type History,
+  removeAction, removePlayer, runOrigin, setJob, setWhy, undo, undoLabel, type History,
 } from './editor'
-import { ALWAYS_REACH, eventsOf, parsePlay, type Play, type Route, type Stroke, type Team, type Vec } from './engine'
+import {
+  ALWAYS_REACH, checkPlay, eventsOf, parsePlay, type Action, type Play, type Problem, type Route, type Stroke, type Team, type Vec,
+} from './engine'
 import type { FormationData } from './plays/formations'
 import { dagger } from './plays/v1/dagger'
 
@@ -35,6 +37,11 @@ const yards = (n: number) => String(Math.round(n * 10) / 10)
 export const BEFORE_SNAP = -0.8
 /** Height in pixels of the strip with the job and the timeline. The camera leaves room for it. */
 export const PANEL_HEIGHT = 208
+/**
+ * Height in pixels of Draw mode's panel, which holds the chosen player's label, job, why and steps. The page in Draw
+ * mode always fits above this much, chosen or not, so it never shifts under the finger.
+ */
+export const DRAW_PANEL_HEIGHT = 440
 const REWIND_SPEED = 5
 
 export interface State {
@@ -81,6 +88,8 @@ export interface State {
   suggestion: { id: string; action: number; route: Route } | null
   /** In Draw mode, whether the list of formations is open. Applying one, any choice, undo and redo close it. */
   listing: boolean
+  /** In Draw mode, the chosen player's step whose options are open, by its index, or none. Never in history. */
+  step: number | null
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -128,6 +137,24 @@ export interface State {
   relabel: (id: string, label: string) => void
   /** Lines one team up in `formation`, as one step, and reports how many moved. */
   lineUp: (formation: FormationData) => void
+  /** Sets player `id`'s job, or clears it with an empty text, as one step. */
+  writeJob: (id: string, text: string) => void
+  /** Sets why player `id` has his job, or clears it with an empty text, as one step. */
+  writeWhy: (id: string, text: string) => void
+  /** Opens the options of the chosen player's step `index`, or closes them. */
+  openStep: (index: number | null) => void
+  /**
+   * Changes player `id`'s step `index` to `action`, as one step called `label`. The editor checks it; a change it
+   * refuses changes nothing and is reported.
+   */
+  editStep: (id: string, index: number, action: Action, label: string) => void
+  /** Removes player `id`'s step `index`, as one step. */
+  removeStep: (id: string, index: number) => void
+  /**
+   * The warnings and errors the simulation finds for player `id` (`checkPlay`), by the index of the step each belongs
+   * to; `-1` holds those that belong to him rather than to one step. Worked out once per committed play.
+   */
+  problemsOf: (id: string) => Map<number, Problem[]>
   /**
    * Puts the pen down for player `id`'s next run, at the first sample. The ink is shown moved onto where his run will
    * begin (`originOf`), as the engine will move the run, if the pen came down within `reach` yards of it. The scene
@@ -213,6 +240,28 @@ function originIn(play: Play, id: string): Vec | null {
   return known.get(id)!
 }
 
+/** `checkPlay` for a committed play, worked out once per play: it simulates, and the panel asks on every render. */
+const checked = new WeakMap<Play, Map<string, Map<number, Problem[]>>>()
+function problemsIn(play: Play, id: string): Map<number, Problem[]> {
+  let byPlayer = checked.get(play)
+  if (!byPlayer) {
+    byPlayer = new Map()
+    for (const p of checkPlay(play)) {
+      if (p.where[0] !== 'players' || typeof p.where[1] !== 'number') continue
+      const who = play.players[p.where[1]]?.id
+      if (who === undefined) continue
+      const step = p.where[2] === 'actions' && typeof p.where[3] === 'number' ? p.where[3] : -1
+      const steps = byPlayer.get(who) ?? new Map<number, Problem[]>()
+      steps.set(step, [...(steps.get(step) ?? []), p])
+      byPlayer.set(who, steps)
+    }
+    checked.set(play, byPlayer)
+  }
+  // The same map every time for the same play and player, so a component that selects it does not render again.
+  if (!byPlayer.has(id)) byPlayer.set(id, new Map())
+  return byPlayer.get(id)!
+}
+
 const play = builtIn(dagger)
 const labelOf = (play: Play, id: string) => play.players.find((p) => p.id === id)?.label ?? id
 
@@ -244,6 +293,7 @@ export const useStore = create<State>()((set, get) => {
     pen: null,
     suggestion: null,
     listing: false,
+    step: null,
     report: null,
     view: 'page',
     selected: firstPick(play),
@@ -279,16 +329,16 @@ export const useStore = create<State>()((set, get) => {
       }),
     open: (next) => set({
       play: next, history: historyOf(next), undoing: null, redoing: null, selected: firstPick(next),
-      mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null, report: null,
+      mode: 'watch', view: 'page', t: 0, clock: 'stopped', chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null,
     }),
-    draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false }),
+    draw: () => set({ mode: 'draw', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null, listing: false, step: null }),
     watch: () => set((s) => ({
       mode: 'watch', view: 'page', clock: 'stopped', t: 0, chosen: null, addAt: null, report: null, pen: null, suggestion: null,
-      listing: false, play: s.history.present,
+      listing: false, step: null, play: s.history.present,
     })),
-    choose: (id) => set((s) => ({ chosen: id, addAt: null, report: null, listing: false, suggestion: s.suggestion?.id === id ? s.suggestion : null })),
-    offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false }),
-    showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null }),
+    choose: (id) => set((s) => ({ chosen: id, addAt: null, report: null, listing: false, step: s.chosen === id ? s.step : null, suggestion: s.suggestion?.id === id ? s.suggestion : null })),
+    offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false, step: null }),
+    showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null, step: null }),
     originOf: (id) => originIn(get().history.present, id),
     penDown: (id, sample, reach = PEN_REACH) => {
       // The ink is moved the way the engine will move the run: onto where he is when it begins.
@@ -318,8 +368,12 @@ export const useStore = create<State>()((set, get) => {
         const action = (drawn.play.players.find((p) => p.id === pen.id)?.actions?.length ?? 1) - 1
         // Begun too far from where his run begins, the run keeps its drawn start, and the panel says so: from where he
         // stands, if he has no run yet, or from the end of his line.
-        const runs = history.present.players.find((p) => p.id === pen.id)?.actions?.some((a) => a.do === 'run')
-        const place = runs ? 'the end of his line' : 'where he stands'
+        // Where his run begins, in plain words: the end of his line, where he will be after what he does first, or
+        // where he stands.
+        const before = history.present.players.find((p) => p.id === pen.id)?.actions ?? []
+        const place = before.some((a) => a.do === 'run')
+          ? 'the end of his line'
+          : before.length ? 'where he will be when this run begins' : 'where he stands'
         const report = !drawn.reached
           ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${yards(pen.reach)} yards from ${place}.`, details: [], refused: false }
           : null
@@ -372,6 +426,20 @@ export const useStore = create<State>()((set, get) => {
     relabel: (id, label) => {
       change((present) => ({ play: relabelPlayer(present, id, label), label: `Relabel ${labelOf(present, id)}` }))
     },
+    writeJob: (id, text) => {
+      change((present) => ({ play: setJob(present, id, text.trim() || undefined), label: `Write ${labelOf(present, id)}'s job` }))
+    },
+    writeWhy: (id, text) => {
+      change((present) => ({ play: setWhy(present, id, text.trim() || undefined), label: `Write why for ${labelOf(present, id)}` }))
+    },
+    openStep: (index) => set({ step: index, report: null }),
+    editStep: (id, index, action, label) => {
+      change((present) => ({ play: changeAction(present, id, index, action), label }))
+    },
+    removeStep: (id, index) => {
+      change((present) => ({ play: removeAction(present, id, index), label: `Remove ${labelOf(present, id)}'s step ${index + 1}`, after: { step: null } }))
+    },
+    problemsOf: (id) => problemsIn(get().history.present, id),
     lineUp: (formation) => {
       change((present) => {
         const result = applyFormation(present, formation)

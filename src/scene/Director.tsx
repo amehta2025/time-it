@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { type PerspectiveCamera, Vector3 } from 'three'
 import { stateAt } from '../engine'
-import { PANEL_HEIGHT, useStore } from '../store'
+import { DRAW_PANEL_HEIGHT, PANEL_HEIGHT, useStore } from '../store'
 import { FOCUS_FIRST, pagePose, place, playerPose, sidelinePose, type Pose } from './cameras'
 import { mist } from './ink'
 import { live, reducedMotion } from './live'
@@ -105,7 +105,7 @@ export function Director() {
     else if (changed || skipped) s.yaw = man.looking
     else s.yaw += around(man.looking - s.yaw) * (1 - Math.exp(-SWING * dt))
     // In Draw mode the page fits above the panel, which stays up.
-    const goal: Pose = view === 'page' ? pagePose(size, mode === 'draw' ? PANEL_HEIGHT : 0) : view === 'sideline' ? sidelinePose(size) : playerPose(man, s.yaw, size)
+    const goal: Pose = view === 'page' ? pagePose(size, mode === 'draw' ? DRAW_PANEL_HEIGHT : 0) : view === 'sideline' ? sidelinePose(size) : playerPose(man, s.yaw, size)
 
     const still = first || (changed && reducedMotion())
     const aim = split(goal)
