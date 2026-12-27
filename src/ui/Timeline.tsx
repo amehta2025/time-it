@@ -5,10 +5,17 @@ import { Button, Scrubber } from './kit'
 
 const BALL_WORDS = { handoff: 'Handoff', throw: 'Throw' } as const
 
-/** Labelled marks for what the ball does after the snap: each handoff and throw, and the catch after a throw. */
+/**
+ * Labelled marks for what the ball does after the snap: each handoff and throw, and the catch after a throw. An event
+ * with a problem is never left out: the engine skips it, so it is marked, underlined by hand with a broken tick, and
+ * has no catch.
+ */
 function ballMarks(play: Play) {
+  const { end } = eventsOf(play)
   return eventsOf(play).ball.flatMap((row) => {
-    if (!row.valid || row.type === 'snap') return []
+    if (row.type === 'snap') return []
+    // Kept on the line even if it would come after the play ends.
+    if (!row.valid) return [{ at: Math.min(row.at, end), text: BALL_WORDS[row.type], flagged: true }]
     const marks: { at: number; text: string }[] = [{ at: row.at, text: BALL_WORDS[row.type] }]
     if (row.type === 'throw') marks.push({ at: row.arrives, text: 'Catch' })
     return marks

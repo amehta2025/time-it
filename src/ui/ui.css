@@ -261,3 +261,23 @@ nav.mode {
   flex-direction: column;
   gap: 2px;
 }
+
+/* The ball's panel: its title beside Done, the line of events, and an offer under an event. */
+.ball-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ball-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: center;
+  font-size: 16px;
+  text-transform: none;
+}
+
+.ball-offer p {
+  flex: 1 1 12em;
+  margin: 0;
+}

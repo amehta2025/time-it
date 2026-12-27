@@ -1,5 +1,6 @@
 import { FORMATIONS } from '../plays/formations'
 import { DRAW_PANEL_HEIGHT, useStore, type Report } from '../store'
+import { BallPanel } from './BallPanel'
 import { BottomPanel, Button } from './kit'
 import { nameOf, routeWords } from './names'
 import { PlayerDetails } from './PlayerPanel'
@@ -37,8 +38,10 @@ export function DrawPanel() {
   const suggestion = useStore((s) => s.suggestion)
   const undoing = useStore((s) => s.undoing)
   const redoing = useStore((s) => s.redoing)
-  const { add, lineUp, choose, undo, redo, acceptRoute, dismissRoute, showFormations } = useStore.getState()
+  const { add, lineUp, choose, undo, redo, acceptRoute, dismissRoute, showFormations, showBall } = useStore.getState()
   const formations = useStore((s) => s.listing)
+  const ball = useStore((s) => s.ballOpen)
+  const adding = useStore((s) => s.adding)
   const player = play.players.find((p) => p.id === chosen)
   // He has a pen only when a run can follow what he already does (not after an open-ended follow, block or guard).
   const penned = useStore((s) => (s.chosen ? s.originOf(s.chosen) !== null : false))
@@ -51,6 +54,8 @@ export function DrawPanel() {
         <Button look="link" onClick={dismissRoute}>No</Button>
       </div>
     )
+  } else if (ball) {
+    options = <BallPanel play={play} />
   } else if (formations) {
     options = (
       <div className="draw-options draw-strip" role="group" aria-label="Formations">
@@ -74,6 +79,7 @@ export function DrawPanel() {
     options = (
       <div className="draw-options">
         <Button look="link" onClick={() => showFormations(true)}>Formation</Button>
+        <Button look="link" onClick={() => showBall(true)}>Ball</Button>
       </div>
     )
   }
@@ -81,7 +87,11 @@ export function DrawPanel() {
   const offered = suggestion && play.players.find((p) => p.id === suggestion.id)
   const fallback = offered
     ? `${offered.label}'s run looks like ${routeWords(suggestion.route)}. Name it?`
-    : addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. ${penned ? 'Drag him to move him, or draw from the pen.' : 'Drag him to move him.'}` : HINT
+    : ball
+      ? adding || !play.ball?.events.length
+        ? 'Tap a player on the page to give him the ball.'
+        : 'Tap a mark for its options, or drag it to change when.'
+      : addAt ? 'Add a player here:' : player ? `${nameOf(play, player)}. ${penned ? 'Drag him to move him, or draw from the pen.' : 'Drag him to move him.'}` : HINT
   return (
     <BottomPanel className="draw" label="Draw" height={DRAW_PANEL_HEIGHT}>
       <div className="draw-note" aria-live="polite">

@@ -11,6 +11,8 @@ export interface Mark {
   strong?: boolean
   /** Its label gives way to any other label it would overlap. */
   yields?: boolean
+  /** Marked as having a problem: its word underlined by hand and its tick broken, in ink. */
+  flagged?: boolean
 }
 
 export interface ScrubberProps {
@@ -65,7 +67,7 @@ export function Scrubber({ label, value, max, step, valueText, marks, onScrub }:
       {marks.map((mark, i) => (
         <span
           key={i}
-          className={['kit-mark', mark.strong && 'kit-strong', quiet[i] && 'kit-quiet'].filter(Boolean).join(' ')}
+          className={['kit-mark', mark.strong && 'kit-strong', mark.flagged && 'kit-flagged', quiet[i] && 'kit-quiet'].filter(Boolean).join(' ')}
           style={{ left: `${(mark.at / max) * 100}%` }}
         >
           {mark.text}

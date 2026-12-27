@@ -3,27 +3,13 @@ import type { Action, Play, Player } from '../engine'
 import { useStore } from '../store'
 import { Button, ChoiceRow, TextField } from './kit'
 import { nameOf } from './names'
-import { num, problemText, stepLine, stepTimes } from './steps'
+import { num, problemText, reading, stepLine, stepTimes, twoPlaces } from './steps'
 
 /**
  * The longest a job or why may be (spec §4): one short sentence. Nothing longer is cut: the count shows near it, and
  * the editor refuses a longer text, which stays in the field as written.
  */
 const SENTENCE = 90
-
-/**
- * Reads a number of seconds or yards from a field. Empty means "none" (`undefined`); anything that is not a number is
- * `null`, so the caller can say so instead of guessing.
- */
-function reading(text: string): number | undefined | null {
-  const t = text.trim()
-  if (t === '') return undefined
-  const n = Number(t)
-  return Number.isFinite(n) ? n : null
-}
-
-/** Why a number written by hand is not taken: more than two decimals, which the panel could not show as written. */
-const twoPlaces = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-9 ? null : 'Use at most two decimals.')
 
 /** `action` with `key` set to `value`, or without `key` when `value` is undefined. */
 function withField<A extends Action>(action: A, key: string, value: unknown): A {

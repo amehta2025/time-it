@@ -160,7 +160,7 @@ export function DrawGestures() {
         // the draft goes, and the panel says why.
         if (at && grab) state.drop(id, placed(at, grab))
         else state.cancel()
-      } else if (id) state.choose(id)
+      } else if (id) state.tapPlayer(id)
       else if (!moved) {
         if (state.chosen || state.addAt) state.choose(null)
         else if (at) state.offerAdd({ x: tenth(at.x), y: tenth(at.y) })

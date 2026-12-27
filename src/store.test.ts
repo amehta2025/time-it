@@ -531,3 +531,94 @@ describe('the player panel', () => {
     expect(s().step).toBeNull()
   })
 })
+
+describe('the ball', () => {
+  /** A dive: the quarterback drops, the back runs past him, and the handoff is set too early, before they meet. */
+  const dive: Play = {
+    version: 1, id: 'dive', name: 'Dive', players: [
+      { id: 'QB', team: 'offense', label: 'QB', role: 'QB', start: { x: 0, y: -1 }, actions: [{ do: 'run', path: [{ x: 0, y: -4 }], backpedal: true }] },
+      { id: 'RB', team: 'offense', label: 'RB', role: 'RB', start: { x: 0, y: -7 }, actions: [{ do: 'run', path: [{ x: 0, y: -4.5 }, { x: 0, y: 5 }] }] },
+      { id: 'LB', team: 'defense', label: 'LB', role: 'LB', start: { x: 0, y: 5 }, actions: [] },
+    ],
+    ball: { events: [{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 0.2 }] },
+  }
+  const events = () => s().play.ball?.events ?? []
+
+  it('gives the snap to the player tapped, as one step, when there is no ball yet', () => {
+    s().open({ ...dive, ball: undefined })
+    s().draw()
+    s().showBall(true)
+    s().tapPlayer('QB')
+    expect(events()).toEqual([{ type: 'snap', to: 'QB' }])
+    expect(s().undoing).toBe('Snap to QB')
+    s().undo()
+    expect(s().play.ball).toBeUndefined()
+  })
+
+  it('adds a handoff only once the user says who gets it, as one step', () => {
+    s().open({ ...dive, ball: { events: [{ type: 'snap', to: 'QB' }] } })
+    s().draw()
+    s().showBall(true)
+    s().startAdding('handoff')
+    // Nothing is stored while it waits for who gets it.
+    expect(s().history.past).toHaveLength(0)
+    s().tapPlayer('RB')
+    expect(events()).toEqual([{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 1 }])
+    expect(s()).toMatchObject({ undoing: "Add QB's handoff to RB", adding: null, event: 1 })
+    expect(s().history.past).toHaveLength(1)
+  })
+
+  it('keeps an event with a problem, and says what is wrong on that event', () => {
+    s().open(dive)
+    // The handoff is too early: they are too far apart. The engine skips it; the play keeps it.
+    expect(events()).toHaveLength(2)
+    expect(eventsOf(s().play).ball[1].valid).toBe(false)
+    expect(s().ballProblems().get(1)!.map((p) => p.code)).toEqual(['handoff-too-far'])
+    expect(s().ballProblems().has(0)).toBe(false)
+  })
+
+  it('offers a better handoff time, applies nothing until it is accepted, and accepting is one step', () => {
+    s().open(dive)
+    s().draw()
+    s().showBall(true)
+    const offer = s().ballOffers().get(1)!
+    expect(offer.kind).toBe('handoff-timing')
+    expect(events()[1]).toMatchObject({ at: 0.2 })
+    s().acceptOffer(1)
+    expect(s().history.past).toHaveLength(1)
+    expect(s().play).toBe(offer.next)
+    expect(s().undoing).toMatch(/^Move QB's handoff to 0\.82 s$/)
+    expect(s().ballProblems().size).toBe(0)
+    s().undo()
+    expect(events()[1]).toMatchObject({ at: 0.2 })
+    expect(s().history.past).toHaveLength(0)
+  })
+
+  it('moves an event while dragging as a draft, and commits it once on release', () => {
+    s().open(dive)
+    s().draw()
+    s().showBall(true)
+    s().dragEvent(1, 0.5)
+    s().dragEvent(1, 0.64)
+    expect(events()[1]).toMatchObject({ at: 0.65 })
+    expect(s().history.past).toHaveLength(0)
+    s().dropEvent(1, 0.8)
+    expect(events()[1]).toMatchObject({ at: 0.8 })
+    expect(s()).toMatchObject({ undoing: "Move QB's handoff to 0.8 s" })
+    expect(s().history.past).toHaveLength(1)
+  })
+
+  it('gives the open event to a player tapped on the page, and removes an event', () => {
+    s().open(dive)
+    s().draw()
+    s().showBall(true)
+    s().openEvent(1)
+    s().tapPlayer('LB')
+    // A handoff goes to a teammate: the editor refuses one to the other team, and says why.
+    expect(s().report).toMatchObject({ refused: true })
+    expect(events()[1]).toMatchObject({ to: 'RB' })
+    s().removeEvent(1)
+    expect(events()).toEqual([{ type: 'snap', to: 'QB' }])
+    expect(s().undoing).toBe("Remove QB's handoff")
+  })
+})
