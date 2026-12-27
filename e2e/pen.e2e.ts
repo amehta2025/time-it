@@ -174,15 +174,19 @@ test.describe('drawing with the pen', () => {
   test('a touch inside or near his mark moves him; the pen, a whole target away, draws', async ({ page }, info) => {
     await withF(page, info)
     const f = await pointOnPage(page, 6, 20, { draw: true })
-    // From his centre up to 20 px above it, a drag moves him. Each is undone before the next.
+    // From his centre up to 20 px above it, a drag moves him, and draws nothing. Each is undone before the next, and
+    // the play is read back each time, so one slow step cannot carry over into the next.
+    const start = async () => (await storedPlay(page)).players.find((p) => p.label === 'F') as unknown as { start: { x: number; y: number }; actions: unknown }
     for (const up of [0, 6, 10, 14, 20]) {
       const from = { x: f.x, y: f.y - up }
       await trace(page, Array.from({ length: 8 }, (_, i) => ({ x: from.x + i * 4, y: from.y })), info)
-      await expect(button(page, 'Undo Move F'), `a drag ${up} px above his centre`).toBeEnabled()
+      await expect.poll(async () => (await start()).start.x, { message: `a drag ${up} px above his centre` }).toBeGreaterThan(6.5)
+      expect((await start()).actions).toBeNull()
       await press(button(page, 'Undo Move F'), info)
-      await expect(button(page, 'Undo Add F')).toBeEnabled()
+      await expect.poll(async () => (await start()).start.x).toBe(6)
       await settled(page)
       await tapAt(page, f, info)
+      await expect(page.getByRole('textbox', { name: 'Label' })).toHaveValue('F')
     }
     // The pen is at least 44 px away, a whole touch target, and a drag from it draws his run.
     const pen = await pointOnPage(page, 6, 20 + (await gapOf(page)), { draw: true })
