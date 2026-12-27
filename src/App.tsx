@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { autosave } from './library/persistence'
 import { decodeLink } from './library/transfer'
+import { Playbook } from './ui/playbook/Playbook'
+import { dagger } from './plays/v1/dagger'
 import { Scene } from './scene/Scene'
 import { useStore } from './store'
 import { Button } from './ui/kit/Button'
@@ -11,6 +13,9 @@ const session = autosave()
 if (session.play) useStore.getState().open(session.play)
 
 export default function App() {
+  const [book, setBook] = useState(false)
+  const onPage = useStore(s => s.view === 'page')
+  const restoring = useRef(false)
   const [storageProblems, setStorageProblems] = useState(session.problems)
   const [linkProblems, setLinkProblems] = useState<string[]>([])
   const problems = [...linkProblems, ...storageProblems]
@@ -18,9 +23,10 @@ export default function App() {
 
   const [changedElsewhere, setChangedElsewhere] = useState(false)
   useEffect(() => session.watch(() => setChangedElsewhere(true)), [])
-  useEffect(() => useStore.subscribe(({ history }, previous) => {
-    if (history.present === previous.history.present) return
-    setFailure(session.save(history.present, !history.past.length && !history.future.length))
+  useEffect(() => useStore.subscribe(({ history, opened }, previous) => {
+    const fresh = opened !== previous.opened
+    if (restoring.current || (!fresh && history.present === previous.history.present)) return
+    setFailure(session.save(history.present, fresh))
   }), [])
 
   useEffect(() => {
@@ -41,6 +47,7 @@ export default function App() {
         setLinkProblems(['The play changed while the link was opening, so your edits were kept.'])
         return
       }
+      setBook(false)
       setLinkProblems([])
       useStore.getState().open(result.value)
     }
@@ -55,7 +62,22 @@ export default function App() {
   return (
     <main>
       <Scene />
-      <Overlay />
+      {!book && <Overlay />}
+      {onPage && <Button className="plays-link" look="link" onClick={() => setBook(true)}>Plays</Button>}
+      {book && <Playbook
+        active={session.active()}
+        close={() => setBook(false)}
+        restore={(entry) => {
+          restoring.current = true
+          try {
+            if (!entry) session.detach()
+            useStore.getState().open(entry ? session.select(entry.key, entry.json) : dagger)
+            setFailure(null)
+          } finally {
+            restoring.current = false
+          }
+        }}
+      />}
       {(problems.length > 0 || failure || changedElsewhere) && (
         <aside role="alert" style={{
           position: 'fixed', inset: 'calc(60px + env(safe-area-inset-top)) 12px auto', zIndex: 100,
