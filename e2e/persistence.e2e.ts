@@ -124,7 +124,7 @@ test('a full browser keeps the last good save and reports the failed edit', asyn
 
 test('two tabs report each switch and keep both edited plays', async ({ page, context }, info) => {
   const other = await context.newPage()
-  const notice = 'This play was changed in another tab. Your changes here are still saved.'
+  const notice = 'This play was changed in another tab. This tab keeps its own copy.'
   for (const tab of [page, other]) {
     await open(tab)
     await press(button(tab, 'Draw'), info)
