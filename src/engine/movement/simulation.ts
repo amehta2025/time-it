@@ -52,7 +52,12 @@ interface Simulation {
 
 const cache = new WeakMap<Play, Simulation>()
 const BODY_TURN = 8
+const SETTLED_SPEED = 0.2
 const BACKPEDAL_SPEED = 5.5
+const RESUME_BACKPEDAL = 4.5
+const MIN_RUN = 0.4
+const MODE_HOLD = Math.ceil(0.5 / DT)
+const SHUFFLE_AHEAD = Math.round(0.2 / DT)
 const HEAD_TURN = 11
 const LOOK_EARLY = 0.3
 
@@ -180,6 +185,49 @@ function approach(current: number, target: number, max: number) {
   return current + delta
 }
 
+// A coverage player needs enough runway to finish turning his hips and
+// still sprint for MIN_RUN. A peak on the way to a stop is not a sprint.
+function sustainedRun(trace: Trace, index: number, body: number) {
+  if (trace.speed[index] < BACKPEDAL_SPEED) return false
+  const turning = Math.abs(turn(body, trace.dir[index])) / BODY_TURN
+  const until = trace.time[index] + turning + MIN_RUN
+  for (let i = index + 1; i <= trace.last; i++) {
+    if (trace.speed[i] < BACKPEDAL_SPEED) return false
+    if (trace.time[i] >= until) return true
+  }
+  return false
+}
+
+// One instance per continuous stretch of coverage, including guard-to-follow
+// transitions. Use the watched point before head-turn and neck limits.
+export class CoverageFacing {
+  private backing = false
+  private changeAfter = 0
+
+  backpedal(frame: number, trace: Trace, index: number, body: number, target: number) {
+    if (frame < this.changeAfter) return this.backing
+    const speed = trace.speed[index]
+
+    const cosine = Math.cos(trace.dir[index] - target)
+    const upcoming = trace.dir[Math.min(trace.last, index + SHUFFLE_AHEAD)]
+    let next = this.backing
+    if (this.backing) {
+      // Require both bearings to agree before turning toward the play.
+      const closing = cosine > -0.1 && Math.cos(upcoming - target) > -0.1
+      next = !closing && !sustainedRun(trace, index, body)
+    } else if (speed < RESUME_BACKPEDAL) {
+      // Start square on a drop. Re-enter across a wider angle band, anticipating
+      // a lateral shuffle before turning all the way toward a short-lived heading.
+      next = this.changeAfter === 0 ? cosine < -0.1 : cosine < 0.1 && Math.cos(upcoming - target) < -0.25
+    }
+    if (!this.changeAfter || next !== this.backing) {
+      this.backing = next
+      this.changeAfter = frame + MODE_HOLD
+    }
+    return this.backing
+  }
+}
+
 // Share ball positions across the roster, then walk each action in time order.
 // The same trace and gaze rules apply for the whole span of an action.
 function orient({ start, end, ball, plans }: Simulation) {
@@ -196,6 +244,7 @@ function orient({ start, end, ball, plans }: Simulation) {
     const looking = plan.looking = new Float64Array(n)
     facing[0] = looking[0] = player.start.facing ?? (player.team === 'offense' ? 0 : Math.PI)
     const current = segmentCursor(), ahead = segmentCursor()
+    let mode: CoverageFacing | undefined
     let i = 1
     // The span before the first step also covers a stationary player.
     for (let j = -1; j < steps.length; j++) {
@@ -205,6 +254,8 @@ function orient({ start, end, ball, plans }: Simulation) {
       const knots = step?.knots
       const action = step && player.actions![step.index]
       const coverage = step?.do === 'guard' || step?.do === 'follow'
+      if (coverage) mode ??= new CoverageFacing()
+      else mode = undefined
       for (; i < n; i++) {
         const t = start + i * tick
         if (t >= until) break
@@ -252,12 +303,11 @@ function orient({ start, end, ball, plans }: Simulation) {
             if (here.x !== focus.x || here.y !== focus.y) target = angleTo(here, focus)
           }
         }
-        if (trace && travelling) {
+        // Tiny corrections at a stop can reverse travel for a single tick.
+        if (trace && travelling && (!mode || trace.speed[index] >= SETTLED_SPEED)) {
           const travel = trace.dir[index]
-          // Within 78 degrees of directly away from the focus, shuffle or
-          // backpedal until running speed. Use the gaze target before neck limits.
-          const desired = coverage && target !== undefined && trace.speed[index] < BACKPEDAL_SPEED &&
-            Math.cos(travel - target) < -0.2 ? target : travel
+          const desired = mode && target !== undefined && mode.backpedal(i, trace, index, body, target)
+            ? target : travel
           body = approach(body, desired, bodyTurn)
         }
         if (target === undefined && travelling) {

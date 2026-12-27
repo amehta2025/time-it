@@ -153,6 +153,30 @@ it('uses the angle to the target for a lateral shuffle and runs toward a target 
   expect(d3.facing).toBeCloseTo(Math.PI / 2)
 })
 
+it('stays square through a brief burst above backpedal speed', () => {
+  const corner = player('d', 0, 2, { do: 'guard', area: { x: [-2, 2], y: [5, 10] } })
+  corner.start.facing = Math.PI
+  const p = play(player('qb', 0, -3), corner)
+  p.ball = { events: [{ type: 'snap', to: 'qb' }] }
+  let fast = 0
+  for (let i = 1; i <= 120; i++) {
+    const d = stateAt(p, i * DT).d
+    if (d.speed >= 5.5) fast++
+    expect(Math.abs(d.facing)).toBeCloseTo(Math.PI)
+  }
+  expect(fast).toBeGreaterThan(0)
+  expect(fast * DT).toBeLessThan(0.4)
+})
+
+it('faces travel when a targeted blocker backs out of a close start', () => {
+  const p = play(player('LG', 0, 0, { do: 'block', target: 'd' }), player('d', 0, 1))
+  const { LG } = stateAt(p, 0.45)
+  expect(LG.y).toBeLessThan(0)
+  expect(LG.speed).toBeGreaterThan(0)
+  expect(LG.speed).toBeLessThan(5.5)
+  expect(Math.abs(LG.facing)).toBeCloseTo(Math.PI)
+})
+
 it('builds the next run from the actual off-grid endpoint and reports a late start', () => {
   const p = play(player('d', 0, 0, { do: 'follow', target: 'a', for: 1.009 },
     { do: 'run', at: 1, path: [{ x: 10, y: 0 }] }), player('a', 8, 0))
