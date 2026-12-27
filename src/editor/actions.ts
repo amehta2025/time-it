@@ -122,7 +122,7 @@ export type Drawn = { ok: true; play: Play; route: Route | null; shift: Vec; rea
  *
  * - The stroke starts from him if it begins near where he will be when the run begins, as the engine plays it, after
  *   any earlier follow, block, guard or wait. If that cannot be worked out, the drawn start is kept.
- * - A pen handle can shift the line within four yards with 'always'. Use 'never' to retain the drawn starting point.
+ * - A pen handle can shift the line within reach with 'always'. Use 'never' to retain the drawn starting point.
  * - A tap returns `null`: there is nothing to draw.
  * - Drawing exactly the run that is already there returns `play` itself.
  * - `route` is only a guess. It is returned for the UI to offer and is never stored here.
@@ -132,7 +132,7 @@ export type Drawn = { ok: true; play: Play; route: Route | null; shift: Vec; rea
  */
 export function drawRun(
   play: Play, id: string, stroke: Stroke, index?: number,
-  options: { attach?: Attach } = {},
+  options: { attach?: Attach; reach?: number } = {},
 ): Drawn | null {
   const player = play.players.find(p => p.id === id)
   if (!player) throw new RangeError(`There is no player "${id}" in this play.`)
@@ -149,7 +149,9 @@ export function drawRun(
   // When the run begins does not depend on its path, so a stand-in path finds where he is then.
   const from = origin(withRun([{ x: player.start.x, y: player.start.y }]), id, at)
   const [x, y] = stroke.points[0] ?? []
-  const read = readStroke(stroke, { at: from ?? { x, y }, team: player.team, attach: from ? options.attach : 'never' })
+  const read = readStroke(stroke, {
+    at: from ?? { x, y }, team: player.team, attach: from ? options.attach : 'never', reach: options.reach,
+  })
   if (!read) return null
   const { path, ...details } = read
   const next = withRun(path)
