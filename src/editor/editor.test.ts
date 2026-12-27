@@ -4,7 +4,7 @@ import {
   addAction, addPlayer, applyFormation, changeAction, commit, drawRun, historyOf, EditError, moveAction, movePlayer, relabelPlayer,
   removeAction, removePlayer, renamePlay, setActions, setBallEvents, setJob, setPath, setRole, setWhy,
 } from '.'
-import { origin } from './actions'
+import { origin, runOrigin } from './actions'
 
 /** Freezes every object in `value`, so any change to it throws. */
 function frozen<T>(value: T): T {
@@ -526,5 +526,50 @@ describe('explicit attachment at a joined run', () => {
     expect(result).toMatchObject({ ok: false, problems: [
       { player: 'CB', code: 'invalid-field', where: ['players', expect.any(Number), 'actions', 1, 'path', 0, 'x'] },
     ] })
+  })
+})
+
+describe('runOrigin', () => {
+  // H stands still at (10, 0); D is a linebacker at (6, 3). X's earlier actions vary by case.
+  const base = (actions: Action[]): Play => frozen({
+    version: 1, id: 'origin', name: 'Origin',
+    players: [
+      { id: 'X', team: 'offense', label: 'X', role: 'WR', start: { x: 0, y: 0 }, actions },
+      { id: 'H', team: 'offense', label: 'H', role: 'WR', start: { x: 10, y: 0 }, actions: [] },
+      { id: 'D', team: 'defense', label: 'D', role: 'LB', start: { x: 6, y: 3 }, actions: [] },
+    ],
+  })
+  const cases: [string, Action[]][] = [
+    ['a first run', []],
+    ['a run joined on to an earlier run', [{ do: 'run', path: [{ x: 0, y: 8 }] }]],
+    ['a run after a timed follow', [{ do: 'follow', target: 'H', for: 2 }]],
+    ['a run after a timed block', [{ do: 'block', target: 'D', for: 2 }]],
+    ['a run after a timed guard', [{ do: 'guard', area: { x: [8, 12], y: [4, 8] }, for: 2 }]],
+  ]
+
+  it.each(cases)('is where drawRun starts %s', (_, actions) => {
+    const play = base(actions)
+    const from = runOrigin(play, 'X')!
+    expect(from).not.toBeNull()
+    // A stroke begun a yard and a half off, within reach of attach 'always': the run is moved to start exactly there.
+    const first = { x: from.x + 1, y: from.y + 1.2 }
+    const stroke: Stroke = { points: Array.from({ length: 20 }, (_, i) => [first.x, first.y + i * 0.5, i / 60] as [number, number, number]) }
+    const drawn = drawRun(play, 'X', stroke, undefined, { attach: 'always' })
+    expect(drawn?.ok).toBe(true)
+    if (!drawn?.ok) return
+    expect(drawn.reached).toBe(true)
+    expect(first.x + drawn.shift.x).toBeCloseTo(from.x, 9)
+    expect(first.y + drawn.shift.y).toBeCloseTo(from.y, 9)
+  })
+
+  it('is the start, unmoved, for a player with no actions, and nothing after an open-ended action', () => {
+    expect(runOrigin(base([]), 'X')).toEqual({ x: 0, y: 0 })
+    expect(runOrigin(base([{ do: 'follow', target: 'H' }]), 'X')).toBeNull()
+  })
+
+  it('never changes the play it is given', () => {
+    const play = base([{ do: 'follow', target: 'H', for: 2 }])
+    runOrigin(play, 'X')
+    expect(play).toEqual(base([{ do: 'follow', target: 'H', for: 2 }]))
   })
 })
