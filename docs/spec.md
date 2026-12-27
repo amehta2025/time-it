@@ -294,7 +294,7 @@ eventsOf(play: Play): Timeline
 momentOf(play: Play, playerId: string): number
 pathOf(play: Play, playerId: string): PathPiece[]
 suggested(play: Play): Suggestion[]
-readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach }): { path: Vec[]; route: Route | null; shift: Vec; reached: boolean } | null
+readStroke(stroke: Stroke, from: { at: Vec; team: Team; attach?: Attach; reach?: number }): { path: Vec[]; route: Route | null; shift: Vec; reached: boolean } | null
 // Attach = 'auto' | 'always' | 'never'
 setDepth(play: Play, playerId: string, action: number, depth: number): Play
 ```
@@ -422,7 +422,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - **A stroke is raw input.** `src/scene/` turns screen touches into field yards and passes the stroke on unchanged. It is stored on the `run` action as `stroke` and never edited afterwards.
 - **A path is processed input.** `readStroke` removes jitter and redundant points. The tolerance keeps the order of the drawing: travelling along the path from start to end stays within `STROKE_TOLERANCE` (0.5 yards, inclusive) of travelling along the stroke in the order it was drawn (Fréchet distance). So a run that doubles back keeps its backtrack. The only exception is how the path joins the player, set by `attach`:
   - `'auto'` (default): the first point attaches to the player if the stroke began within `ATTACH_REACH` (1.5 yards, inclusive) of him and attaching does not shrink the stroke below 1 yard.
-  - `'always'`: the whole stroke is translated by the vector from its first sample to the player, so its shape is kept and it starts at him, as long as that vector is at most `ALWAYS_REACH` (4 yards, inclusive). Beyond that the drawn start is kept and `reached` is `false`; the UI names the player. Used when a stroke begins on the pen handle.
+  - `'always'`: the whole stroke is translated by the vector from its first sample to the player, so its shape is kept and it starts at him, as long as that vector is at most `reach` (yards, inclusive; default `ALWAYS_REACH`, 4 yards). The UI passes the pen-handle distance at the current screen scale plus a little slack (about 7.2 yards at 390 px). `reach` is ignored by `'auto'` and `'never'`; a reach that is not a finite positive number throws. Beyond that the drawn start is kept and `reached` is `false`; the UI names the player. Used when a stroke begins on the pen handle.
   - `'never'`: the drawn start is always kept.
   Tolerance and recognition then run on the resulting line. Raw samples are never changed.
 - **Nothing is clamped or cut.** If the faithful path leaves the field or needs more than 200 points, `readStroke` still returns it and `parsePlay` reports the problem, naming the player. The editor refuses that edit and shows the problem. The simplifier is greedy, so a very long, dense stroke can occasionally need more points than the fewest possible; T19 measures this on real strokes.
@@ -458,6 +458,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - **Links** carry the play in the URL fragment, `#play=…`: JSON, compressed with the browser's built-in `CompressionStream('deflate-raw')`, base64url encoded. Strokes are left out of links. A link must stay under 8,000 characters; a bigger play is offered as a file instead.
 - Input is untrusted. Decompressed size is capped at 256 KB before parsing. Text is rendered by React as text, never as HTML.
 - **Saved plays (T12).** Each committed edit is written to its own `time-it:play:…` record, then `time-it:current` is pointed at it; drag drafts are never written and startup writes nothing. A record that fails to open is listed in `time-it:damaged`, never written to again, and reported once: "Your last play could not be opened, so it was kept on this device." When another tab changes `time-it:current`, this tab says so; both tabs' records stay on disk. If storage is blocked: "Plays can't be saved on this device right now."
+- **Opening a link or file (T14)** saves it as a new record and points `time-it:current` at it; the previous record is never overwritten. After a link is opened the fragment is cleared. A broken link or file shows its problems and the current play stays as it was.
 - No backend and no accounts until a task asks for them.
 
 ## 10. Interface
