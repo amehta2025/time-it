@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import {
   addPlayer, applyFormation, changeAction, commit, drawRun, EditError, historyOf, movePlayer, redo, redoLabel, relabelPlayer,
-  removePlayer, undo, undoLabel, type History,
+  removePlayer, runOrigin, undo, undoLabel, type History,
 } from './editor'
 import { ALWAYS_REACH, eventsOf, parsePlay, type Play, type Route, type Stroke, type Team, type Vec } from './engine'
 import type { FormationData } from './plays/formations'
@@ -124,10 +124,15 @@ export interface State {
   /** Lines one team up in `formation`, as one step, and reports how many moved. */
   lineUp: (formation: FormationData) => void
   /**
-   * Puts the pen down for player `id`'s next run, at the first sample. With `from`, the end of his line where the pen
-   * handle sits, the stroke is drawn on from there: the ink is shown moved by the gap, if the gap is within reach.
+   * Puts the pen down for player `id`'s next run, at the first sample. The ink is shown moved onto where his run will
+   * begin (`originOf`), as the engine will move the run, if the pen came down within `PEN_REACH` of it.
    */
-  penDown: (id: string, sample: [x: number, y: number, t: number], from?: Vec) => void
+  penDown: (id: string, sample: [x: number, y: number, t: number]) => void
+  /**
+   * Where a run drawn now for player `id` would begin: the editor's `runOrigin`, the place `drawRun` starts it from.
+   * `null` when no run can go there, after an open-ended action. The pen handle is placed from it.
+   */
+  originOf: (id: string) => Vec | null
   /** Adds samples to the run being drawn, exactly as given. */
   penMove: (samples: [x: number, y: number, t: number][]) => void
   /**
@@ -188,6 +193,18 @@ function showing(s: Pick<State, 'selected' | 'chosen'>, history: History): Parti
     history, play, undoing: undoLabel(history), redoing: redoLabel(history),
     selected: has(s.selected) ? s.selected : firstPick(play), chosen: has(s.chosen) ? s.chosen : null,
   }
+}
+
+/**
+ * `runOrigin` for a committed play, worked out once per play and player: it simulates the play, and the pen handle
+ * asks for it every frame.
+ */
+const origins = new WeakMap<Play, Map<string, Vec | null>>()
+function originIn(play: Play, id: string): Vec | null {
+  let known = origins.get(play)
+  if (!known) origins.set(play, (known = new Map()))
+  if (!known.has(id)) known.set(id, play.players.some((p) => p.id === id) ? runOrigin(play, id) : null)
+  return known.get(id)!
 }
 
 const play = builtIn(dagger)
@@ -266,7 +283,10 @@ export const useStore = create<State>()((set, get) => {
     choose: (id) => set((s) => ({ chosen: id, addAt: null, report: null, listing: false, suggestion: s.suggestion?.id === id ? s.suggestion : null })),
     offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false }),
     showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null }),
-    penDown: (id, sample, from) => {
+    originOf: (id) => originIn(get().history.present, id),
+    penDown: (id, sample) => {
+      // The ink is moved the way the engine will move the run: onto where he is when it begins.
+      const from = originIn(get().history.present, id)
       const gap = from ? { x: from.x - sample[0], y: from.y - sample[1] } : { x: 0, y: 0 }
       const far = Math.hypot(gap.x, gap.y) > PEN_REACH
       set({ pen: { id, points: [sample], shift: far ? { x: 0, y: 0 } : gap, far }, report: null, suggestion: null })
@@ -290,9 +310,12 @@ export const useStore = create<State>()((set, get) => {
           return
         }
         const action = (drawn.play.players.find((p) => p.id === pen.id)?.actions?.length ?? 1) - 1
-        // Begun too far from the end of his line, the run keeps its drawn start, and the panel says so.
+        // Begun too far from where his run begins, the run keeps its drawn start, and the panel says so: from where he
+        // stands, if he has no run yet, or from the end of his line.
+        const runs = history.present.players.find((p) => p.id === pen.id)?.actions?.some((a) => a.do === 'run')
+        const place = runs ? 'the end of his line' : 'where he stands'
         const report = !drawn.reached
-          ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${PEN_REACH} yards from the end of his line.`, details: [], refused: false }
+          ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${PEN_REACH} yards from ${place}.`, details: [], refused: false }
           : null
         set((s) => ({
           ...showing(s, commit(s.history, drawn.play, `Draw ${label}'s run`)), report,

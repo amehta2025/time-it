@@ -112,6 +112,32 @@ export function origin(draft: Play, id: string, index: number): Vec | null {
   return here ? { x: here.x, y: here.y } : null
 }
 
+/**
+ * `play` with a run of `path` for `player`: in place of his run at `index`, keeping its other fields but not its
+ * route name, or after his last action.
+ */
+function withRun(play: Play, player: Player, index: number | undefined, path: Vec[], stroke?: Stroke): Play {
+  const list = listOf(player)
+  const existing = index === undefined ? undefined : runAt(player, index)
+  const { route: _route, ...kept } = existing ?? { do: 'run' as const }
+  const run: Run = stroke ? { ...kept, path, stroke } : { ...kept, path }
+  const actions = index === undefined ? [...list, run] : list.map((a, i) => (i === index ? run : a))
+  return { ...play, players: play.players.map(p => (p === player ? { ...p, actions } : p)) }
+}
+
+/**
+ * Where player `id` will be when a run drawn for him begins: in place of his run at `index`, or after his last
+ * action. The same place `drawRun` starts the run from, so a drawing can be shown from there while it is drawn.
+ * `null` when the engine cannot say, for example after an open-ended action, where no run can go.
+ */
+export function runOrigin(play: Play, id: string, index?: number): Vec | null {
+  const player = play.players.find(p => p.id === id)
+  if (!player) throw new RangeError(`There is no player "${id}" in this play.`)
+  // When the run begins does not depend on its path, so a stand-in path finds where he is then.
+  const draft = withRun(play, player, index, [{ x: player.start.x, y: player.start.y }])
+  return origin(draft, id, index ?? listOf(player).length)
+}
+
 /** What `drawRun` gives back: the edited play and the route it looks like, or the problems that stop the edit. */
 export type Drawn = { ok: true; play: Play; route: Route | null; shift: Vec; reached: boolean } | { ok: false; problems: Problem[] }
 
@@ -136,25 +162,14 @@ export function drawRun(
 ): Drawn | null {
   const player = play.players.find(p => p.id === id)
   if (!player) throw new RangeError(`There is no player "${id}" in this play.`)
-  const list = listOf(player)
-  const at = index ?? list.length
-  const existing = index === undefined ? undefined : runAt(player, index)
-  const { route: _route, ...kept } = existing ?? { do: 'run' as const }
-  const withRun = (path: Vec[]): Play => {
-    const run: Run = { ...kept, path, stroke }
-    const actions = index === undefined ? [...list, run] : list.map((a, i) => (i === index ? run : a))
-    return { ...play, players: play.players.map(p => (p === player ? { ...p, actions } : p)) }
-  }
-
-  // When the run begins does not depend on its path, so a stand-in path finds where he is then.
-  const from = origin(withRun([{ x: player.start.x, y: player.start.y }]), id, at)
+  const from = runOrigin(play, id, index)
   const [x, y] = stroke.points[0] ?? []
   const read = readStroke(stroke, {
     at: from ?? { x, y }, team: player.team, attach: from ? options.attach : 'never', reach: options.reach,
   })
   if (!read) return null
   const { path, ...details } = read
-  const next = withRun(path)
+  const next = withRun(play, player, index, path, stroke)
   // Drawing the same run again changes nothing, and must not add a step to undo.
   if (same(play, next)) return { ok: true, play, ...details }
   const parsed = parsePlay(next)

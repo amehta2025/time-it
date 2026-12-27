@@ -321,30 +321,78 @@ describe('from the T11 review', () => {
 })
 
 describe('the pen begun on its handle', () => {
-  it('shows the ink moved to start at the end of his line, and stores the stroke unmoved', () => {
+  /** A new receiver F at (5, -1) with no job yet, chosen. */
+  const fresh = () => {
     s().draw()
     s().add('offense', { x: 5, y: -1 })
-    const id = s().chosen!
-    // The finger comes down on the handle, 2.5 yards up from where he stands.
-    s().penDown(id, [5.3, 1.5, 0], { x: 5, y: -1 })
+    return s().chosen!
+  }
+  /** A stroke straight up from `from`, 12 yards in 30 moves. */
+  const up = (from: [number, number]): [number, number, number][] =>
+    Array.from({ length: 31 }, (_, i) => [from[0], from[1] + i * 0.4, i / 60])
+
+  it('shows the ink moved onto where his run begins, and stores the stroke unmoved', () => {
+    const id = fresh()
+    // The finger comes down on the handle, 2.5 yards up and a little right of where he stands.
+    const [first, ...rest] = up([5.3, 1.5])
+    s().penDown(id, first)
+    expect(s().originOf(id)).toEqual({ x: 5, y: -1 })
     expect(s().pen!.far).toBe(false)
     expect(s().pen!.shift.x).toBeCloseTo(-0.3, 9)
     expect(s().pen!.shift.y).toBeCloseTo(-2.5, 9)
-    s().penMove(Array.from({ length: 30 }, (_, i) => [5.3, 1.5 + (i + 1) * 0.4, (i + 1) / 60] as [number, number, number]))
+    s().penMove(rest)
     s().penUp()
     const run = s().play.players.find((p) => p.id === id)!.actions![0]
-    expect(run.do === 'run' && run.stroke!.points[0]).toEqual([5.3, 1.5, 0])
+    expect(run.do === 'run' && run.stroke!.points).toEqual(up([5.3, 1.5]))
   })
 
-  it('keeps the drawn start beyond the reach, and says so, naming the player', () => {
-    s().draw()
-    s().add('offense', { x: 5, y: -1 })
-    const id = s().chosen!
-    s().penDown(id, [5, 4, 0], { x: 5, y: -1 })
-    expect(s().pen).toMatchObject({ shift: { x: 0, y: 0 }, far: true })
-    s().penMove(Array.from({ length: 30 }, (_, i) => [5, 4 + (i + 1) * 0.4, (i + 1) / 60] as [number, number, number]))
+  it("commits the drawn line moved by the same shift, so the run starts at the player (attach 'always')", () => {
+    const id = fresh()
+    const [first, ...rest] = up([5.3, 1.5])
+    s().penDown(id, first)
+    s().penMove(rest)
     s().penUp()
-    expect(s().report).toMatchObject({ refused: false, summary: expect.stringMatching(/^F's run starts where it was drawn/) })
+    const run = s().play.players.find((p) => p.id === id)!.actions![0]
+    if (run.do !== 'run') throw new Error('not a run')
+    // The stroke ends at (5.3, 13.5); moved by (-0.3, -2.5) the path ends at (5, 11). It attached, so it leaves out his
+    // own spot and keeps nothing back where the finger came down.
+    expect(run.path.at(-1)!.x).toBeCloseTo(5, 9)
+    expect(run.path.at(-1)!.y).toBeCloseTo(11, 9)
+    expect(run.path.every((p) => Math.hypot(p.x - 5.3, p.y - 1.5) > 0.5)).toBe(true)
+    expect(s().report).toBeNull()
+  })
+
+  it('keeps the drawn start beyond the reach, and says so: from where he stands, with no run yet', () => {
+    const id = fresh()
+    const [first, ...rest] = up([5, 4])
+    s().penDown(id, first)
+    expect(s().pen).toMatchObject({ shift: { x: 0, y: 0 }, far: true })
+    s().penMove(rest)
+    s().penUp()
+    expect(s().report).toMatchObject({
+      refused: false, summary: "F's run starts where it was drawn: the pen began more than 4 yards from where he stands.",
+    })
     expect(s().suggestion).toBeNull()
+  })
+
+  it('says "from the end of his line" for a run after another one', () => {
+    const id = fresh()
+    const [a, ...more] = up([5, 0])
+    s().penDown(id, a)
+    s().penMove(more)
+    s().penUp()
+    // His first run ends near (5, 11). A pen put down 6 yards past that is out of reach.
+    const [b, ...rest] = up([5, 17])
+    s().penDown(id, b)
+    s().penMove(rest)
+    s().penUp()
+    expect(s().report?.summary).toBe("F's run starts where it was drawn: the pen began more than 4 yards from the end of his line.")
+  })
+
+  it('has nowhere to start a run after an open-ended action', () => {
+    s().draw()
+    // The free safety ends Dagger following X with no end.
+    expect(s().originOf('FS')).toBeNull()
+    expect(s().originOf('H')).not.toBeNull()
   })
 })

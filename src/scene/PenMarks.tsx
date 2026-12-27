@@ -1,10 +1,10 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Mesh } from 'three'
 import { useStore } from '../store'
 import { pageInk } from './ink'
 import { Pen as Ink } from './pen'
-import { penHandle, wetPoints } from './penHandle'
+import { handleNow, wetPoints } from './penHandle'
 
 /**
  * In Draw mode: the pen handle at the end of the chosen player's line, in the accent (it is his), and the ink of a
@@ -35,14 +35,13 @@ export function PenMarks() {
   }, [drawing])
   useEffect(() => () => wet?.dispose(), [wet])
 
+  const camera = useThree((s) => s.camera)
+  const size = useThree((s) => s.size)
   useFrame(() => {
-    const { mode, chosen, play, pen } = useStore.getState()
-    const player = mode === 'draw' && chosen && !pen ? play.players.find((p) => p.id === chosen) : undefined
     if (!handle.current) return
-    handle.current.visible = Boolean(player)
-    if (!player) return
-    const at = penHandle(player)
-    handle.current.position.set(at.x, 0, -at.y)
+    const now = handleNow(camera, size.width, size.height)
+    handle.current.visible = Boolean(now)
+    if (now) handle.current.position.set(now.at.x, 0, -now.at.y)
   })
 
   return (

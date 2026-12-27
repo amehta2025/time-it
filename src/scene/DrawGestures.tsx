@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Player, Vec } from '../engine'
 import { useStore } from '../store'
-import { lineEnd, penHandle } from './penHandle'
+import { handleNow, MARK_REACH, pixelsPerYard } from './penHandle'
 
 /** A tap has to land this close to a player, in pixels. */
 const TAP = 44
@@ -43,14 +43,19 @@ export function DrawGestures() {
       return Math.hypot(box.left + ((s.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - s.y) / 2) * box.height - e.clientY)
     }
     /**
-     * What the finger came down on: the chosen player's pen handle, or the player whose mark is closest, whichever is
-     * nearer, within `TAP` pixels.
+     * What the finger came down on. Inside a player's mark it is always the player. Otherwise the nearer of the chosen
+     * player's pen handle and the players' marks, within `TAP` pixels.
      */
     const target = (e: PointerEvent): { pen: boolean; player: Player } | undefined => {
-      const { play, chosen, mode } = useStore.getState()
+      const { play } = useStore.getState()
+      const box = canvas.getBoundingClientRect()
       const marks = play.players.map((p) => ({ pen: false, player: p, d: away(e, p.start) }))
-      const owner = mode === 'draw' && chosen ? play.players.find((p) => p.id === chosen) : undefined
-      if (owner) marks.push({ pen: true, player: owner, d: away(e, penHandle(owner)) })
+      const inside = marks
+        .filter(({ player, d }) => d <= MARK_REACH * pixelsPerYard(camera, box.width, box.height, player.start))
+        .sort((a, b) => a.d - b.d)[0]
+      if (inside) return inside
+      const handle = handleNow(camera, box.width, box.height)
+      if (handle) marks.push({ pen: true, player: handle.player, d: away(e, handle.at) })
       return marks.filter(({ d }) => d < TAP).sort((a, b) => a.d - b.d)[0]
     }
 
@@ -79,7 +84,7 @@ export function DrawGestures() {
         const first = sample(e, e.timeStamp)
         if (!first) return
         inking = { pointer: e.pointerId, since: e.timeStamp }
-        useStore.getState().penDown(hit.player.id, first, lineEnd(hit.player))
+        useStore.getState().penDown(hit.player.id, first)
         if (e.isTrusted) canvas.setPointerCapture(e.pointerId)
         return
       }
