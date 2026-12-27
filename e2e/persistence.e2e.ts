@@ -122,9 +122,8 @@ test('a full browser keeps the last good save and reports the failed edit', asyn
   check()
 })
 
-test('two tabs report each switch and keep both edited plays', async ({ page, context }, info) => {
+test('two tabs keep both edited saves without notices for pointer switches', async ({ page, context }, info) => {
   const other = await context.newPage()
-  const notice = 'This play was changed in another tab. This tab keeps its own copy.'
   for (const tab of [page, other]) {
     await open(tab)
     await press(button(tab, 'Draw'), info)
@@ -137,18 +136,24 @@ test('two tabs report each switch and keep both edited plays', async ({ page, co
     await label.fill(value)
     await label.press('Enter')
     await peer.bringToFront()
-    await expect(peer.getByRole('alert')).toContainText(notice)
-    await press(button(peer, 'Dismiss'), info)
+    await settled(peer)
+    await expect(peer.getByRole('alert')).toHaveCount(0)
     return tab.evaluate(() => localStorage.getItem('time-it:current'))
   }
   const a = await edit(page, 'A1', other)
   const b = await edit(other, 'B1', page)
   expect(a).not.toBe(b)
   expect(await edit(page, 'A2', other)).toBe(a)
+  const first = await saved(page)
   expect(await edit(other, 'B2', page)).toBe(b)
+  const second = await saved(other)
+  await page.evaluate(key => localStorage.setItem('time-it:current', key!), a)
+  await settled(other)
+  await expect(other.getByRole('alert')).toHaveCount(0)
   const records = await page.evaluate(() => Object.keys(localStorage)
     .filter(key => key.startsWith('time-it:play:')).map(key => localStorage.getItem(key)))
   expect(records).toHaveLength(2)
+  expect(records).toEqual(expect.arrayContaining([first, second]))
   expect(records).toEqual(expect.arrayContaining([expect.stringContaining('"A2"'), expect.stringContaining('"B2"')]))
 })
 

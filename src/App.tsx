@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { Play } from './engine'
 import { autosave } from './library/persistence'
 import { decodeLink } from './library/transfer'
-import { Playbook } from './ui/playbook/Playbook'
-import { dagger } from './plays/v1/dagger'
+import { removePlay, type Entry } from './library/book'
+import { AnimatePresence } from 'motion/react'
+import { Playbook, Unsaved } from './ui/playbook/Playbook'
 import { Scene } from './scene/Scene'
 import { useStore } from './store'
 import { Button } from './ui/kit/Button'
@@ -13,9 +15,13 @@ const session = autosave()
 if (session.play) useStore.getState().open(session.play)
 
 export default function App() {
+  const [pending, setPending] = useState<Entry>()
+  const [proceed, setProceed] = useState<() => void>()
   const [book, setBook] = useState(false)
   const onPage = useStore(s => s.view === 'page')
   const restoring = useRef(false)
+  // A deliberate discard ends the guard, but only a successful save clears the notice.
+  const unsaved = useRef(false)
   const [storageProblems, setStorageProblems] = useState(session.problems)
   const [linkProblems, setLinkProblems] = useState<string[]>([])
   const problems = [...linkProblems, ...storageProblems]
@@ -26,8 +32,36 @@ export default function App() {
   useEffect(() => useStore.subscribe(({ history, opened }, previous) => {
     const fresh = opened !== previous.opened
     if (restoring.current || (!fresh && history.present === previous.history.present)) return
-    setFailure(session.save(history.present, fresh))
+    const problem = session.save(history.present, fresh)
+    unsaved.current = problem !== null
+    setFailure(problem)
   }), [])
+
+  function guard(action: () => void) {
+    if (unsaved.current) setProceed(() => action)
+    else action()
+  }
+
+  function finishDelete() {
+    if (!pending) return
+    removePlay(localStorage, pending)
+    if (session.active() === pending.key) session.detach()
+    setPending(undefined)
+  }
+
+  const openShared = useEffectEvent((play: Play) => {
+    guard(() => {
+      try {
+        finishDelete()
+      } catch {
+        setLinkProblems(['The pending deletion could not be completed.'])
+        return
+      }
+      setBook(false)
+      setLinkProblems([])
+      useStore.getState().open(play)
+    })
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -47,9 +81,7 @@ export default function App() {
         setLinkProblems(['The play changed while the link was opening, so your edits were kept.'])
         return
       }
-      setBook(false)
-      setLinkProblems([])
-      useStore.getState().open(result.value)
+      openShared(result.value)
     }
     void openLink()
     window.addEventListener('hashchange', openLink)
@@ -64,20 +96,29 @@ export default function App() {
       <Scene />
       {!book && <Overlay />}
       {onPage && <Button className="plays-link" look="link" onClick={() => setBook(true)}>Plays</Button>}
-      {book && <Playbook
-        active={session.active()}
-        close={() => setBook(false)}
-        restore={(entry) => {
-          restoring.current = true
-          try {
-            if (!entry) session.detach()
-            useStore.getState().open(entry ? session.select(entry.key, entry.json) : dagger)
-            setFailure(null)
-          } finally {
-            restoring.current = false
-          }
-        }}
-      />}
+      <AnimatePresence>
+        {book && <Playbook
+          pending={pending}
+          setPending={setPending}
+          finishDelete={finishDelete}
+          guard={guard}
+          active={session.active()}
+          close={() => setBook(false)}
+          restore={(entry) => {
+            restoring.current = true
+            try {
+              useStore.getState().open(session.select(entry.key, entry.json))
+              unsaved.current = false
+            } finally {
+              restoring.current = false
+            }
+          }}
+        />}
+      </AnimatePresence>
+      {proceed && <Unsaved cancel={() => setProceed(undefined)} proceed={() => {
+        setProceed(undefined)
+        proceed()
+      }} />}
       {(problems.length > 0 || failure || changedElsewhere) && (
         <aside role="alert" style={{
           position: 'fixed', inset: 'calc(60px + env(safe-area-inset-top)) 12px auto', zIndex: 100,
@@ -88,12 +129,11 @@ export default function App() {
           {problems.slice(1).map((message, i) => <div key={i}>{message}</div>)}
           {failure && <div>{failure}</div>}
           {changedElsewhere && !failure && <div>This play was changed in another tab. This tab keeps its own copy.</div>}
-          <Button look="link" onClick={() => {
+          {(problems.length > 0 || changedElsewhere) && <Button look="link" onClick={() => {
             setLinkProblems([])
             setStorageProblems([])
-            setFailure(null)
             setChangedElsewhere(false)
-          }}>Dismiss</Button>
+          }}>Dismiss</Button>}
         </aside>
       )}
     </main>

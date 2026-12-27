@@ -43,14 +43,14 @@ export async function listPlays(storage: Storage, signal?: AbortSignal) {
   return entries
 }
 
-function check(storage: Storage, entry: Entry) {
+export function checkRecord(storage: Storage, entry: Entry) {
   if (!entry.key.startsWith(PREFIX) || storage.getItem(entry.key) !== entry.json) {
     throw new Error('This play changed in another tab. Reopen Plays to see it.')
   }
 }
 
 export function renamed(storage: Storage, entry: Entry, name: string): Entry {
-  check(storage, entry)
+  checkRecord(storage, entry)
   if (!entry.play || protectedKeys(storage).keys.includes(entry.key)) {
     throw new Error('This copy is protected. Duplicate it to make changes.')
   }
@@ -62,9 +62,9 @@ export function renamed(storage: Storage, entry: Entry, name: string): Entry {
   return { ...entry, play: result.play, json }
 }
 
-// Called only on explicit confirmation. A pending deletion never touches storage.
+// Called when the undo window ends. A pending deletion never touches storage.
 export function removePlay(storage: Storage, entry: Entry) {
-  check(storage, entry)
+  checkRecord(storage, entry)
   if (storage.getItem(CURRENT) === entry.key) storage.removeItem(CURRENT)
   storage.removeItem(entry.key)
   storage.removeItem(dateKey(entry.key))

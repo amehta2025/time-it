@@ -88,7 +88,7 @@ export function autosave(access: () => StorageAccess = () => window.localStorage
   // the currently loaded record can occur without a pointer change.
   function watch(notify: () => void) {
     function changed(event: StorageEvent) {
-      if (event.key === CURRENT || event.key === record?.key) notify()
+      if (record && (event.key === record.key || event.key === null) && event.newValue !== record.json) notify()
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)

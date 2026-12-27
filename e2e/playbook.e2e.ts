@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { open, press } from './support.ts'
+import { deflateRawSync } from 'node:zlib'
+import { open, press, settled, spotOnPage, tapAt } from './support.ts'
 
 test.use({ acceptDownloads: true })
 
@@ -11,7 +12,7 @@ function saves(page: Page) {
     .filter(key => key.startsWith('time-it:play:')).map(key => localStorage.getItem(key)))
 }
 
-test('create, rename, duplicate, undo deletion, reopen and confirm deletion', async ({ page }, info) => {
+test('create, rename, duplicate, undo deletion, reopen and finalize deletion on exit', async ({ page }, info) => {
   const tap = controls(page, info)
   await open(page)
   await tap('Plays')
@@ -24,7 +25,7 @@ test('create, rename, duplicate, undo deletion, reopen and confirm deletion', as
   await page.getByLabel('Play name').fill('Two crossers')
   await tap('Save name')
   await tap('Undo rename')
-  await expect(page.getByRole('heading', { name: 'Mesh' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Mesh Open now/ })).toBeVisible()
   await tap('Rename')
   await page.getByLabel('Play name').fill('Two crossers')
   await tap('Save name')
@@ -45,7 +46,10 @@ test('create, rename, duplicate, undo deletion, reopen and confirm deletion', as
   await tap('Plays')
   await tap(/^Two crossers Open/)
   await tap('Delete')
-  await tap('Confirm delete')
+  await tap('Back')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await tap('Plays')
+  await expect(page.getByRole('button', { name: /^Copy of Two crossers Open now/ })).toBeVisible()
   expect(await saves(page)).toHaveLength(1)
   await tap('+ New play')
   await tap('Empty page')
@@ -99,11 +103,175 @@ test('100 saves are reachable in newest-first order', async ({ page }, info) => 
   await expect(rows).toHaveCount(100)
   await expect(rows.first()).toHaveText(/Practice 100/)
   await press(rows.last(), info)
-  await expect(page.getByRole('heading', { name: 'Practice 1', exact: true })).toBeVisible()
+  await expect(rows.last()).toHaveAttribute('aria-pressed', 'true')
   await page.evaluate(() => history.replaceState(null, '', '?' + 'a'.repeat(7999)))
   await tap('Share link')
-  await expect(page.getByRole('status')).toContainText('too large for a link')
+  await expect(page.getByRole('status')).toContainText('too large for a link, so share it as a file instead.')
   await expect(page.getByRole('button', { name: 'Export file' })).toBeVisible()
   await tap('Watch')
   expect(await saves(page)).toHaveLength(100)
+  await tap('Plays')
+  await tap(/^Practice 100 /)
+  await tap('Delete')
+  await tap(/^Practice 99 /)
+  await tap('Delete')
+  expect(await saves(page)).toHaveLength(99)
+  await tap('Undo')
+  await expect(page.getByRole('button', { name: /^Practice 100 / })).toHaveCount(0)
+  await tap('Delete')
+  await tap(/^Practice 98 /)
+  await tap('Watch')
+  expect(await saves(page)).toHaveLength(98)
+})
+
+test('rename keeps Draw, selection and the previous undo step', async ({ page }, info) => {
+  const tap = controls(page, info)
+  await open(page)
+  await tap('Draw')
+  await settled(page)
+  await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
+  const label = page.getByRole('textbox', { name: 'Label' })
+  await label.fill('W')
+  await label.press('Enter')
+  await tap('Plays')
+  await tap(/^Dagger Open now/)
+  await tap('Rename')
+  await page.getByLabel('Play name').fill('Practice')
+  await tap('Save name')
+  await tap('Back')
+  await expect(label).toHaveValue('W')
+  await tap('Undo Rename play')
+  expect(JSON.parse((await saves(page))[0]!).name).toBe('Dagger')
+  await tap('Undo Relabel X')
+  await expect(label).toHaveValue('X')
+})
+
+test('leaving after deleting the only play starts a blank page but reload keeps a pending delete', async ({ page }, info) => {
+  const tap = controls(page, info)
+  await open(page)
+  await tap('Plays')
+  await tap('+ New play')
+  await tap('Mesh')
+  for (const exit of ['reload', 'Back']) {
+    await tap('Plays')
+    const row = page.getByRole('button', { name: 'Mesh Open now \u00b7 22 players' })
+    await press(row, info)
+    await expect(row).toHaveText('MeshOpen now \u00b7 22 players')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading')).toHaveCount(1)
+    const back = dialog.getByRole('button', { name: 'Back' })
+    expect((await back.boundingBox())!.x).toBeLessThan((await dialog.getByRole('heading').boundingBox())!.x)
+    for (const button of await dialog.locator('footer button').all()) {
+      await expect(button).toHaveCSS('text-decoration-line', 'underline')
+    }
+    await tap('Delete')
+    await expect(row).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveText('Mesh deleted.')
+    await expect(page.getByText('No plays saved yet')).toBeVisible()
+    await expect(page.getByText(/Saved here/)).toHaveCount(0)
+    if (exit === 'reload') await page.reload()
+    else await tap('Back')
+  }
+  const records = await saves(page)
+  expect(records).toHaveLength(1)
+  expect(JSON.parse(records[0]!).name).toBe('New play')
+})
+
+test('another tab can open a different play silently but changing this record gives notice', async ({ page, context }, info) => {
+  const tap = controls(page, info)
+  await open(page)
+  await tap('Plays')
+  await tap('+ New play')
+  await tap('Mesh')
+  const other = await context.newPage()
+  await open(other)
+  const otherTap = controls(other, info)
+  await otherTap('Plays')
+  await otherTap('+ New play')
+  await otherTap('Counter')
+  await page.bringToFront()
+  await settled(page)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await other.bringToFront()
+  await otherTap('Plays')
+  await otherTap(/^Mesh /)
+  await otherTap('Rename')
+  await other.getByLabel('Play name').fill('New name')
+  await otherTap('Save name')
+  await page.bringToFront()
+  await expect(page.getByRole('alert')).toContainText('This play was changed in another tab.')
+})
+
+test('a quota failure protects the live edit through open, duplicate, templates and links', async ({ page }, info) => {
+  const tap = controls(page, info)
+  await open(page)
+  await tap('Plays')
+  await tap('+ New play')
+  await tap('Mesh')
+  await tap('Plays')
+  await tap('+ New play')
+  await tap('Dagger')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await settled(page)
+  await tapAt(page, await spotOnPage(page, 'X', { draw: true }), info)
+  const label = page.getByRole('textbox', { name: 'Label' })
+  await page.evaluate(() => {
+    let length = 0
+    for (let size = 8 * 1024 * 1024; size >= 1; size /= 2) {
+      try {
+        localStorage.setItem('fill', 'x'.repeat(length + size))
+        length += size
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error
+      }
+    }
+  })
+  await label.fill('WWW')
+  await label.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Could not save')
+  const prompt = page.getByRole('dialog', { name: 'Unsaved play' })
+  async function cancel() {
+    await expect(prompt).toContainText('This play is not saved on this device.')
+    await press(prompt.getByRole('button', { name: 'Cancel' }), info)
+    await expect(prompt).toHaveCount(0)
+  }
+  await tap('Plays')
+  await tap(/^Mesh /)
+  for (const path of ['Watch', 'Draw', 'Duplicate']) {
+    await tap(path)
+    await cancel()
+  }
+  await tap(/^Mesh /)
+  await tap('+ New play')
+  for (const template of ['Dagger', 'Counter', 'Mesh', 'Empty page']) {
+    await tap(template)
+    await cancel()
+  }
+  await tap('Back')
+  await expect(label).toHaveValue('WWW')
+  const token = deflateRawSync((await saves(page)).find(json => json?.includes('"name":"Mesh"'))!).toString('base64url')
+  await page.evaluate(value => { location.hash = 'play=' + value }, token)
+  const download = page.waitForEvent('download')
+  await press(prompt.getByRole('button', { name: 'Export file' }), info)
+  const stream = await (await download).createReadStream()
+  let bytes = ''
+  for await (const chunk of stream) bytes += chunk
+  expect(bytes).toContain('"label":"WWW"')
+  await cancel()
+  await expect(label).toHaveValue('WWW')
+  await tap('Plays')
+  await tap(/^Mesh /)
+  await tap('Watch')
+  await tap('Open anyway')
+  await expect(page.getByRole('alert')).toContainText('Could not save')
+  await expect(page.getByRole('img', { name: /notebook.*Mesh/ })).toBeVisible()
+  await page.evaluate(() => localStorage.removeItem('fill'))
+  await tap('Plays')
+  await tap(/^Mesh Open now/)
+  await tap('Rename')
+  await page.getByLabel('Play name').fill('Saved again')
+  await tap('Save name')
+  await tap('Back')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(await saves(page)).toContainEqual(expect.stringContaining('"name":"Saved again"'))
 })
