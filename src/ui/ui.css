@@ -63,14 +63,25 @@ nav.mode {
 }
 
 /*
- * Draw mode's panel, in three fixed rows: what happened, the options for what is chosen, then undo and redo. The
- * first row never grows: a long report scrolls inside it, so the controls below always stay on screen.
+ * Draw mode's panel, in three rows: what happened (bounded: a long report scrolls inside it), the options for what is
+ * chosen (they scroll inside their own space), then undo and redo, which never move.
  */
 .draw {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 44px 44px;
+  grid-template-rows: minmax(0, auto) minmax(0, 1fr) 44px;
   gap: 4px;
   justify-items: center;
+}
+
+.draw-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 30em;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .draw-note {
@@ -80,6 +91,7 @@ nav.mode {
   width: 100%;
   max-width: 24em;
   min-height: 0;
+  max-height: 120px;
   font-size: 18px;
   line-height: 1.2;
   text-align: center;
@@ -123,4 +135,113 @@ nav.mode {
 
 .draw-options .kit-field {
   width: 3.2em;
+}
+
+/* The chosen player's panel: his label, job and why, and his steps, one line each. */
+.player-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  align-self: flex-start;
+}
+
+.player-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  align-items: center;
+  justify-content: center;
+}
+
+.player-row .kit-field {
+  width: 3.2em;
+}
+
+.player-field {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+.player-sentence .kit-field {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  text-align: left;
+  text-transform: none;
+}
+
+.player-sentence .kit-field::placeholder {
+  color: inherit;
+  opacity: 0.45;
+}
+
+.player-steps {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A step, one plain line you tap to open its options. */
+.player-step-line {
+  width: 100%;
+  font-size: 17px;
+  text-align: left;
+}
+
+/* A step with a warning is underlined by hand, in ink, like a coach marking a problem; never a new colour. */
+.player-flagged {
+  text-decoration: underline wavy 1.5px;
+  text-underline-offset: 5px;
+}
+
+.player-problem {
+  margin: 0 0 4px;
+  font-size: 16px;
+  text-transform: none;
+}
+
+.player-problem::before {
+  content: '→ ';
+}
+
+.player-empty {
+  margin: 8px 0 0;
+  font-size: 16px;
+  text-align: center;
+}
+
+.player-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.player-step-when {
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+}
+
+.player-step-title {
+  margin: 4px 0;
+  font-size: 18px;
+  text-align: center;
+}
+
+.player-step .kit-choices {
+  max-width: 100%;
+}
+
+.player-field .kit-field {
+  width: 4.5em;
+}
+
+.player-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }

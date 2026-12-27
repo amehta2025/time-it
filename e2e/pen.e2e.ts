@@ -171,6 +171,14 @@ test.describe('drawing with the pen', () => {
     }
   })
 
+  test('a tap on the pen draws nothing: like any tap on the paper, it lets him go', async ({ page }, info) => {
+    await withF(page, info)
+    await tapAt(page, await pointOnPage(page, 6, 20 + (await gapOf(page)), { draw: true }), info)
+    await expect(page.getByRole('textbox', { name: 'Label' })).toHaveCount(0)
+    await expect(button(page, 'Undo Add F')).toBeEnabled()
+    expect((await storedPlay(page)).players.find((p) => p.label === 'F')!.actions).toBeNull()
+  })
+
   test('a touch inside or near his mark moves him; the pen, a whole target away, draws', async ({ page }, info) => {
     await withF(page, info)
     const f = await pointOnPage(page, 6, 20, { draw: true })

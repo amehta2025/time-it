@@ -19,6 +19,8 @@ if (import.meta.env.VITE_TEST_HOOKS === '1') {
       play: () => structuredClone(useStore.getState().history.present),
       /** How many steps there are to undo. */
       steps: () => useStore.getState().history.past.length,
+      /** Where a run drawn now for player `id` would begin, or `null`: the store's `originOf`. */
+      origin: (id: string) => useStore.getState().originOf(id),
       /** Where the ink of a run being drawn starts on the page, or `null` when nothing is being drawn. */
       ink: () => {
         const pen = useStore.getState().pen

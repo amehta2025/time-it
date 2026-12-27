@@ -61,7 +61,7 @@ export function DrawGestures() {
 
     let gesture: { pointer: number; x: number; y: number; id: string | null; grab: Vec | null; moved: boolean } | null = null
     /** A run being drawn with the pen: the finger, and when it came down, for the stroke's times. */
-    let inking: { pointer: number; since: number } | null = null
+    let inking: { pointer: number; since: number; x: number; y: number; moved: boolean } | null = null
     const drawing = () => useStore.getState().mode === 'draw'
     /** A stroke sample for a pointer event: yards, and seconds since the finger came down. */
     const sample = (e: PointerEvent, since: number): [number, number, number] | null => {
@@ -83,7 +83,7 @@ export function DrawGestures() {
       if (hit?.pen) {
         const first = sample(e, e.timeStamp)
         if (!first) return
-        inking = { pointer: e.pointerId, since: e.timeStamp }
+        inking = { pointer: e.pointerId, since: e.timeStamp, x: e.clientX, y: e.clientY, moved: false }
         const box = canvas.getBoundingClientRect()
         const origin = useStore.getState().originOf(hit.player.id)
         const reach = origin ? penReach(pixelsPerYard(camera, box.width, box.height, origin)) : undefined
@@ -103,6 +103,7 @@ export function DrawGestures() {
 
     const move = (e: PointerEvent) => {
       if (inking && e.pointerId === inking.pointer) {
+        if (Math.hypot(e.clientX - inking.x, e.clientY - inking.y) >= STILL) inking.moved = true
         // Every sample the browser has, not only one per event, so fast strokes keep their shape.
         const events = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]
         const since = inking.since
@@ -132,8 +133,15 @@ export function DrawGestures() {
       if (inking && e.pointerId === inking.pointer) {
         // Where the finger lifts is the last sample, if it moved since the one before.
         const last = sample(e, inking.since)
+        const moved = inking.moved || Math.hypot(e.clientX - inking.x, e.clientY - inking.y) >= STILL
         inking = null
         const state = useStore.getState()
+        // A touch on the pen that never moved drew nothing: it is a tap on the paper, which lets him go.
+        if (!moved) {
+          state.penCancel()
+          state.choose(null)
+          return
+        }
         const before = state.pen?.points.at(-1)
         if (last && before && (last[0] !== before[0] || last[1] !== before[1])) state.penMove([last])
         state.penUp()

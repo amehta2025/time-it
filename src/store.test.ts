@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { eventsOf, type Play } from './engine'
 import { gunDoubles } from './plays/formations'
+import { dagger } from './plays/v1/dagger'
 import { BEFORE_SNAP, useStore } from './store'
 
 const s = () => useStore.getState()
@@ -418,5 +419,111 @@ describe('the pen begun on its handle', () => {
     // The free safety ends Dagger following X with no end.
     expect(s().originOf('FS')).toBeNull()
     expect(s().originOf('H')).not.toBeNull()
+  })
+})
+
+describe('from the T13 review', () => {
+  it("moves the ink by runOrigin for a second run: from the end of his first, not from where he stands", () => {
+    s().draw()
+    s().add('offense', { x: 5, y: -1 })
+    const id = s().chosen!
+    s().penDown(id, [5, -1, 0])
+    s().penMove(Array.from({ length: 20 }, (_, i) => [5, -1 + (i + 1) * 0.5, (i + 1) / 60] as [number, number, number]))
+    s().penUp()
+    // His first run ends at (5, 9). The pen comes down 2 yards past it: the ink moves back by those 2 yards.
+    expect(s().originOf(id)).toEqual({ x: 5, y: 9 })
+    s().penDown(id, [5, 11, 0])
+    expect(s().pen!.shift.x).toBeCloseTo(0, 9)
+    expect(s().pen!.shift.y).toBeCloseTo(-2, 9)
+  })
+
+  it('moves the ink by runOrigin after a timed follow: from where the follow leaves him', () => {
+    s().draw()
+    s().add('offense', { x: 5, y: -1 })
+    const id = s().chosen!
+    // Two seconds following X, who runs up the left: he ends somewhere else than where he stood.
+    s().open({ ...s().play, players: s().play.players.map((p) => (p.id === id ? { ...p, actions: [{ do: 'follow', target: 'X', for: 2 }] } : p)) })
+    s().draw()
+    const from = s().originOf(id)!
+    expect(Math.hypot(from.x - 5, from.y + 1)).toBeGreaterThan(1)
+    s().penDown(id, [from.x + 1, from.y + 1, 0])
+    expect(s().pen!.shift.x).toBeCloseTo(-1, 9)
+    expect(s().pen!.shift.y).toBeCloseTo(-1, 9)
+  })
+
+  it('says "where he will be when this run begins" when something comes before his first run', () => {
+    s().open({ ...s().play, players: s().play.players.map((p) => (p.id === 'X' ? { ...p, actions: [{ do: 'wait', for: 1 }] } : p)) })
+    s().draw()
+    s().penDown('X', [-20, 15, 0], 7)
+    s().penMove(Array.from({ length: 20 }, (_, i) => [-20, 15 + (i + 1) * 0.5, (i + 1) / 60] as [number, number, number]))
+    s().penUp()
+    expect(s().report?.summary).toBe("X's run starts where it was drawn: the pen began more than 7 yards from where he will be when this run begins.")
+  })
+})
+
+describe('the player panel', () => {
+  it('writes his job and why, each as one step to undo, and clears them with an empty text', () => {
+    s().draw()
+    s().writeJob('X', '  Run deep and wait.  ')
+    expect(x().job).toBe('Run deep and wait.')
+    expect(s().undoing).toBe("Write X's job")
+    s().writeWhy('X', 'It pulls the safety.')
+    expect(x().why).toBe('It pulls the safety.')
+    s().writeJob('X', '')
+    expect(x().job).toBeUndefined()
+    s().undo()
+    expect(x().job).toBe('Run deep and wait.')
+    s().undo()
+    s().undo()
+    expect(x().job).toBe(dagger.players.find((p) => p.id === 'X')!.job)
+  })
+
+  it('refuses a job longer than one short sentence', () => {
+    s().draw()
+    s().writeJob('X', 'x'.repeat(91))
+    expect(s().report).toMatchObject({ refused: true })
+    expect(s().history.past).toHaveLength(0)
+  })
+
+  it('changes a step as one step to undo, and removes a step', () => {
+    s().draw()
+    const lt = () => s().play.players.find((p) => p.id === 'LT')!
+    s().editStep('LT', 1, { do: 'block', target: 'LE', for: 2 }, "Set how long for LT's step 2")
+    expect(lt().actions![1]).toEqual({ do: 'block', target: 'LE', for: 2 })
+    expect(s().undoing).toBe("Set how long for LT's step 2")
+    s().removeStep('LT', 1)
+    expect(lt().actions).toHaveLength(1)
+    s().undo()
+    s().undo()
+    expect(lt().actions![1]).toEqual({ do: 'block', target: 'LE' })
+  })
+
+  it('a duration on an open-ended block gives him a pen', () => {
+    s().draw()
+    expect(s().originOf('LT')).toBeNull()
+    s().editStep('LT', 1, { do: 'block', target: 'LE', for: 2 }, 'Set how long')
+    expect(s().originOf('LT')).not.toBeNull()
+  })
+
+  it('puts a starts-late warning on the step it belongs to', () => {
+    s().draw()
+    // LT's block asks to start at 0.1 s, before his drop back ends.
+    s().editStep('LT', 1, { do: 'block', target: 'LE', at: 0.1 }, 'Set the start')
+    const found = s().problemsOf('LT')
+    expect(found.get(1)?.map((p) => p.code)).toContain('starts-late')
+    expect(found.get(0)).toBeUndefined()
+    // The same object each time for the same play, so the panel does not render again for nothing.
+    expect(s().problemsOf('LT')).toBe(found)
+  })
+
+  it('opens a step and closes it when someone else is chosen', () => {
+    s().draw()
+    s().choose('LT')
+    s().openStep(1)
+    expect(s().step).toBe(1)
+    s().choose('LT')
+    expect(s().step).toBe(1)
+    s().choose('X')
+    expect(s().step).toBeNull()
   })
 })

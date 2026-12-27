@@ -59,8 +59,8 @@ export async function spotOnPage(page: Page, id: Id, { draw = false } = {}) {
   return pointOnPage(page, x, y, { draw })
 }
 
-/** Height of the panel at the bottom, in pixels. In Draw mode the page fits in the screen above it. */
-const PANEL = 208
+/** Height of Draw mode's panel at the bottom, in pixels. In Draw mode the page fits in the screen above it. */
+const PANEL = 440
 
 /** The spot on the flat page under a screen point, in yards from the ball: the inverse of `pointOnPage`. */
 export async function yardsAt(page: Page, p: { x: number; y: number }, { draw = false } = {}) {
