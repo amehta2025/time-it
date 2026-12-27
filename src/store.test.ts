@@ -389,6 +389,30 @@ describe('the pen begun on its handle', () => {
     expect(s().report?.summary).toBe("F's run starts where it was drawn: the pen began more than 4 yards from the end of his line.")
   })
 
+  it('takes the reach the pen handle gives it: 5.6 yards out with a 7.2-yard reach starts at the player', () => {
+    // A 390 px phone: the handle is 44 px (about 5.6 yards) out, and its reach adds a 12 px finger's slack.
+    const id = fresh()
+    const [first, ...rest] = up([5, 4.6])
+    s().penDown(id, first, 7.2)
+    expect(s().pen).toMatchObject({ far: false, reach: 7.2 })
+    expect(s().pen!.shift.y).toBeCloseTo(-5.6, 9)
+    s().penMove(rest)
+    s().penUp()
+    const run = s().play.players.find((p) => p.id === id)!.actions![0]
+    if (run.do !== 'run') throw new Error('not a run')
+    expect(run.path.at(-1)!.y).toBeCloseTo(-1 + 12, 9)
+    expect(s().report).toBeNull()
+  })
+
+  it('says the reach it was given when the pen is beyond it', () => {
+    const id = fresh()
+    const [first, ...rest] = up([5, 7])
+    s().penDown(id, first, 7.2)
+    s().penMove(rest)
+    s().penUp()
+    expect(s().report?.summary).toBe("F's run starts where it was drawn: the pen began more than 7.2 yards from where he stands.")
+  })
+
   it('has nowhere to start a run after an open-ended action', () => {
     s().draw()
     // The free safety ends Dagger following X with no end.

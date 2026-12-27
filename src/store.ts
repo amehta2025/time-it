@@ -28,6 +28,9 @@ export interface Report {
  */
 export const PEN_REACH = ALWAYS_REACH
 
+/** A distance in yards as the panel says it: whole yards, or to a tenth when that matters. */
+const yards = (n: number) => String(Math.round(n * 10) / 10)
+
 /** A short wait before the snap, so there is time to look around. */
 export const BEFORE_SNAP = -0.8
 /** Height in pixels of the strip with the job and the timeline. The camera leaves room for it. */
@@ -68,6 +71,8 @@ export interface State {
     shift: Vec
     /** The pen began too far from the end of his line to start from it; the run keeps its drawn start. */
     far: boolean
+    /** How far from where his run begins, in yards, the pen may start and still be drawn on from there. */
+    reach: number
   } | null
   /**
    * A route name recognition offers for the run just drawn. Only a suggestion: it is stored on the run only if the
@@ -125,9 +130,10 @@ export interface State {
   lineUp: (formation: FormationData) => void
   /**
    * Puts the pen down for player `id`'s next run, at the first sample. The ink is shown moved onto where his run will
-   * begin (`originOf`), as the engine will move the run, if the pen came down within `PEN_REACH` of it.
+   * begin (`originOf`), as the engine will move the run, if the pen came down within `reach` yards of it. The scene
+   * passes the pen handle's own reach, which grows on a small screen; without it, `PEN_REACH`.
    */
-  penDown: (id: string, sample: [x: number, y: number, t: number]) => void
+  penDown: (id: string, sample: [x: number, y: number, t: number], reach?: number) => void
   /**
    * Where a run drawn now for player `id` would begin: the editor's `runOrigin`, the place `drawRun` starts it from.
    * `null` when no run can go there, after an open-ended action. The pen handle is placed from it.
@@ -284,12 +290,12 @@ export const useStore = create<State>()((set, get) => {
     offerAdd: (at) => set({ addAt: at, chosen: null, report: null, suggestion: null, listing: false }),
     showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null }),
     originOf: (id) => originIn(get().history.present, id),
-    penDown: (id, sample) => {
+    penDown: (id, sample, reach = PEN_REACH) => {
       // The ink is moved the way the engine will move the run: onto where he is when it begins.
       const from = originIn(get().history.present, id)
       const gap = from ? { x: from.x - sample[0], y: from.y - sample[1] } : { x: 0, y: 0 }
-      const far = Math.hypot(gap.x, gap.y) > PEN_REACH
-      set({ pen: { id, points: [sample], shift: far ? { x: 0, y: 0 } : gap, far }, report: null, suggestion: null })
+      const far = Math.hypot(gap.x, gap.y) > reach
+      set({ pen: { id, points: [sample], shift: far ? { x: 0, y: 0 } : gap, far, reach }, report: null, suggestion: null })
     },
     penMove: (samples) => set((s) => (s.pen ? { pen: { ...s.pen, points: [...s.pen.points, ...samples] } } : {})),
     penCancel: () => set({ pen: null }),
@@ -302,7 +308,7 @@ export const useStore = create<State>()((set, get) => {
       const label = labelOf(history.present, pen.id)
       try {
         // Begun on the pen handle: the engine moves the whole line onto where he is, keeping its shape.
-        const drawn = drawRun(history.present, pen.id, stroke, undefined, { attach: 'always' })
+        const drawn = drawRun(history.present, pen.id, stroke, undefined, { attach: 'always', reach: pen.reach })
         // A tap with the pen draws nothing.
         if (!drawn) return
         if (!drawn.ok) {
@@ -315,7 +321,7 @@ export const useStore = create<State>()((set, get) => {
         const runs = history.present.players.find((p) => p.id === pen.id)?.actions?.some((a) => a.do === 'run')
         const place = runs ? 'the end of his line' : 'where he stands'
         const report = !drawn.reached
-          ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${PEN_REACH} yards from ${place}.`, details: [], refused: false }
+          ? { summary: `${label}'s run starts where it was drawn: the pen began more than ${yards(pen.reach)} yards from ${place}.`, details: [], refused: false }
           : null
         set((s) => ({
           ...showing(s, commit(s.history, drawn.play, `Draw ${label}'s run`)), report,

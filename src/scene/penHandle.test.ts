@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Player } from '../engine'
-import { HANDLE_GAP, HANDLE_PIXELS, handleGap, penHandle, wetPoints } from './penHandle'
+import { HANDLE_GAP, HANDLE_PIXELS, handleGap, penHandle, penReach, wetPoints } from './penHandle'
 
 const player = (actions: Player['actions'], team: Player['team'] = 'offense'): Player =>
   ({ id: 'w', team, label: 'W', role: team === 'offense' ? 'WR' : 'CB', start: { x: -12, y: -1 }, actions })
@@ -20,6 +20,13 @@ it('keeps the pen a whole touch target from his mark on screen, and never closer
   expect(handleGap(7.8) * 7.8).toBeCloseTo(HANDLE_PIXELS, 9)
   // A wide screen at 30 px a yard: the least gap in yards is already more than 44 px.
   expect(handleGap(30)).toBe(HANDLE_GAP)
+})
+
+it("lets the pen reach as far as its handle plus a finger's slack", () => {
+  // On a 390 px phone the handle is 44 px out, about 5.6 yards: the reach is 56 px, about 7.2 yards.
+  expect(penReach(7.8) * 7.8).toBeCloseTo(44 + 12, 9)
+  // At 30 px a yard the handle is the least gap, 2.5 yards, and the reach adds 12 px to it.
+  expect(penReach(30)).toBeCloseTo(2.5 + 12 / 30, 9)
 })
 
 it('moves the wet ink by the shift, sample by sample', () => {

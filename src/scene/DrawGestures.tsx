@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Player, Vec } from '../engine'
 import { useStore } from '../store'
-import { handleNow, MARK_REACH, pixelsPerYard } from './penHandle'
+import { handleNow, MARK_REACH, penReach, pixelsPerYard } from './penHandle'
 
 /** A tap has to land this close to a player, in pixels. */
 const TAP = 44
@@ -84,7 +84,10 @@ export function DrawGestures() {
         const first = sample(e, e.timeStamp)
         if (!first) return
         inking = { pointer: e.pointerId, since: e.timeStamp }
-        useStore.getState().penDown(hit.player.id, first)
+        const box = canvas.getBoundingClientRect()
+        const origin = useStore.getState().originOf(hit.player.id)
+        const reach = origin ? penReach(pixelsPerYard(camera, box.width, box.height, origin)) : undefined
+        useStore.getState().penDown(hit.player.id, first, reach)
         if (e.isTrusted) canvas.setPointerCapture(e.pointerId)
         return
       }

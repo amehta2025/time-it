@@ -36,6 +36,17 @@ export function handleNow(camera: Camera, width: number, height: number): { play
   return { player, at: penHandle(player, origin, handleGap(pixelsPerYard(camera, width, height, origin))) }
 }
 
+/** Finger slack, in pixels: how far from the pen handle a touch may land and still start from his line. */
+export const PEN_SLACK = 12
+
+/**
+ * How far from where his run begins, in yards, a stroke begun on the pen may start and still be drawn on from there:
+ * the handle's gap plus `PEN_SLACK`, at `perYard` pixels a yard. Passed to the engine as `attach: 'always'`'s reach.
+ */
+export function penReach(perYard: number): number {
+  return handleGap(perYard) + PEN_SLACK / perYard
+}
+
 /** How far past the start of his run the handle sits, in yards, when the page shows `perYard` pixels a yard. */
 export function handleGap(perYard: number): number {
   return Math.max(HANDLE_GAP, HANDLE_PIXELS / perYard)
