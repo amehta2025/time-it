@@ -213,7 +213,7 @@ export interface State {
    * What is written in the When field of the handoff or throw being added, on every key. It is read, and checked, when
    * the field is finished (`timeAdding`) or when a receiver is chosen, whichever comes first. Nothing is stored yet.
    */
-  writeAdding: (text: string) => void
+  writeAdding: (text: string | null) => void
   /**
    * Takes the time written for the handoff or throw being added, in seconds after the snap, if it is one: a number,
    * to at most two decimals, after the snap and within the play. Otherwise says why and keeps the time it had. Returns
@@ -517,7 +517,8 @@ export const useStore = create<State>()((set, get) => {
     openEvent: (index) => set({ event: index, adding: null, report: null }),
     startAdding: (type) =>
       set((s) => ({ adding: type && { type, at: nextEventTime(s.history.present), text: null, error: null }, event: null, report: null })),
-    writeAdding: (text) => set((s) => (s.adding ? { adding: { ...s.adding, text } } : {})),
+    // `null`: the field went back to the time it shows (Escape), so the receiver gets that time, and no refusal stays.
+    writeAdding: (text) => set((s) => (s.adding ? { adding: { ...s.adding, text, error: text === null ? null : s.adding.error } } : {})),
     timeAdding: (text) => {
       const adding = get().adding
       if (!adding) return false

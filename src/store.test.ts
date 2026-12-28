@@ -607,6 +607,17 @@ describe('the ball', () => {
       expect(s().adding).toMatchObject({ type: 'throw', error: why })
     })
 
+  it('when the time written is put back (Escape), the receiver gets the time shown', () => {
+    s().draw()
+    s().showBall(true)
+    s().startAdding('handoff')
+    const shown = s().adding!.at
+    s().writeAdding('0.8')
+    s().writeAdding(null)
+    s().tapPlayer('RB')
+    expect(events()[events().length - 1]).toMatchObject({ type: 'handoff', to: 'RB', at: shown })
+  })
+
   it('a refused time goes with its add: cancelling or starting another clears it', () => {
     s().draw()
     s().showBall(true)

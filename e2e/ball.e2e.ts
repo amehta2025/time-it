@@ -170,6 +170,23 @@ test.describe('the ball', () => {
     }
   }
 
+  test('a time written and then put back with Escape is not used: the receiver gets the time shown', async ({ page }, info) => {
+    await ballOf(page, null, info)
+    await press(button(page, 'Add a handoff'), info)
+    const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
+    const shown = await when.inputValue()
+    expect(shown).toBe('4.2')
+    await when.fill('0.8')
+    await when.press('Escape')
+    await expect(when).toHaveValue('4.2')
+    await tapAt(page, await spotOnPage(page, 'RB', { draw: true }), info)
+    await expect(button(page, "Undo Add X's handoff to RB")).toBeEnabled()
+    // After the throw, at the time shown, not before it at the 0.8 s that was put back.
+    const stored = (await events(page))!
+    expect(stored.map((e) => [e.type, e.to])).toEqual([['snap', 'QB'], ['throw', 'X'], ['handoff', 'RB']])
+    expect(stored[2].at).toBe(4.2)
+  })
+
   test('the open mark always shows its word, even where it would give way to another', async ({ page }, info) => {
     await ballOf(page, null, info)
     // A handoff at 2.2 s, right before the throw at 2.29 s: their words cannot both fit.

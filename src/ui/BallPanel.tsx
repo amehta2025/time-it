@@ -160,7 +160,7 @@ export function BallPanel({ play }: { play: Play }) {
           <span>When, in seconds after the snap</span>
           {/* Every key goes to the store, so a receiver tapped before this field is finished still gets this time. */}
           <TextField key={`adding ${adding.at}`} label="When, in seconds after the snap" value={num(adding.at)} inputMode="decimal" size={5}
-            onInput={(e) => writeAdding(e.currentTarget.value)} onCommit={timeAdding} />
+            onInput={(e) => writeAdding(e.currentTarget.value)} onCommit={timeAdding} onRevert={() => writeAdding(null)} />
         </label>
         <Who play={play} type={adding.type} giver={giver} onChoose={giveTo} />
         <div className="player-row">

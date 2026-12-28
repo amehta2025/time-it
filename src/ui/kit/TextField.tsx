@@ -7,10 +7,12 @@ export interface TextFieldProps extends Omit<ComponentProps<'input'>, 'value' | 
   value: string
   /**
    * Called once the writing is finished: on Enter or when the field loses focus, and only if the text changed.
-   * Escape puts the old text back. Returning `false` says the text was not taken: it stays in the field as written,
+   * Escape puts the old text back (and calls `onRevert`). Returning `false` says the text was not taken: it stays in the field as written,
    * so nothing the user wrote is lost.
    */
   onCommit: (value: string) => void | boolean
+  /** Called when Escape puts the old text back, so anything kept of the text being written can be dropped too. */
+  onRevert?: () => void
   /**
    * The longest the text should be. Nothing is cut: near and past the limit a quiet count shows how long it is, and
    * the caller decides what to do with a longer text.
@@ -24,7 +26,7 @@ export interface TextFieldProps extends Omit<ComponentProps<'input'>, 'value' | 
 const NEAR = 15
 
 /** Text written over a pen underline. It commits once, when you finish, not on every key. */
-export function TextField({ label, value, onCommit, limit, wrap = false, className, ...rest }: TextFieldProps) {
+export function TextField({ label, value, onCommit, onRevert, limit, wrap = false, className, ...rest }: TextFieldProps) {
   // What is being written, for the value it was started from. A new value from outside starts afresh.
   const [draft, setDraft] = useState<{ from: string; text: string } | null>(null)
   const text = draft?.from === value ? draft.text : value
@@ -47,6 +49,7 @@ export function TextField({ label, value, onCommit, limit, wrap = false, classNa
     if (e.key === 'Escape') {
       cancelled.current = true
       setDraft(null)
+      onRevert?.()
       e.currentTarget.blur()
     }
   }
