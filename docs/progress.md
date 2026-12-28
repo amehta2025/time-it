@@ -26,10 +26,10 @@ Statuses: `not started` · `in progress` · `in review` · `changes requested` �
 | T13 | Drawing | 7 | T6, T11 | merged | — | #39 |
 | T14 | Files and links | 7 | T12 | merged | — | #42 |
 | T15 | Player panel | 8 | T7, T13 | merged | — | #46 |
-| T16 | Ball editing | 9 | T5, T15 | in progress | — | — |
+| T16 | Ball editing | 9 | T5, T15 | merged | — | #48 |
 | T17 | Playbook | 9 | T4, T12, T14 | merged | — | #45 |
-| T18 | Sharing | 10 | T14, T17 | not started | Frontend agent on T16 | — |
-| T19 | Drawing evaluation | 10 | T6, T13 | in progress | Part 2 needs the owner's real strokes | — |
+| T18 | Sharing | 10 | T14, T17 | merged | — | #50 |
+| T19 | Drawing evaluation | 10 | T6, T13 | in progress | Part 2 needs the owner's real strokes | #49 (part 1) |
 | T20 | Production hardening | 11 | T1–T19 | not started | All | — |
 
 A task starts when every task it depends on is merged and no in-flight task owns a file it needs (see "Shared files"). Rounds give the planned order and the shared-file owners; a task may start before the rest of the previous round merges if both conditions hold.
@@ -46,7 +46,7 @@ One owner per file per round. Anyone else who needs a change lists it in their p
 | `src/engine/index.ts` | Round 1: T1. Round 2: T3. Round 3: T5, and T6 may append one export line (second to merge rebases). Round 4: T7. Round 5: T10. Round 10: T19. |
 | `src/engine/schema/**` | T1. Afterwards changed only with a spec change. |
 | `src/store.ts` | Round 5: T10. Round 6: T11. Round 7: T13. Round 8: T15. Round 9: T16 (T17 lists its store changes and merges after T16). Round 11: T20. |
-| `src/App.tsx`, `src/main.tsx` | Round 5: T10. Round 6: T12 (autosave wiring only). Round 7: T14 (opening links only). Round 9: T17. Round 11: T20. |
+| `src/App.tsx`, `src/main.tsx` | Round 5: T10. Round 6: T12 (autosave wiring only). Round 7: T14 (opening links only). Round 9: T17. Round 10: T18 follow-up (Plays in every Watch view). Round 11: T20. |
 | `src/index.css`, `src/ui/ui.css` | Round 2: T4. Afterwards the task that owns `src/ui/` that round. |
 
 ## Tasks
@@ -174,6 +174,7 @@ Every pull request also meets the checklist in `AGENTS.md`: build, lint and test
 - **Folders:** `src/ui/`, `src/library/`
 - **Delivers:** share button (system share sheet where available, otherwise copy link); opening a shared link in Watch mode.
 - **Acceptance:** a shared link opens the same play on a fresh browser; a link that is too long falls back to a file with a plain message.
+- **Follow-up (owner request):** Plays in every Watch view (page, player, sideline), one tap, same unsaved-change guard. Branch `t18b-plays-switcher`; owns `src/App.tsx` for this round.
 
 ### T19 · Drawing evaluation
 - **Folders:** `src/engine/` (stroke code), test fixtures
@@ -246,3 +247,6 @@ Anything else is escalated to the repo owner.
 - 2026-12-27 · T13 merged (#39, squashed, CI re-run on top of T14) after two Claude review rounds: a touch inside a player's mark moves him, the pen handle is a full 44 px target with a reach to match (#41), the handle is hidden where a run would be refused, and the wet ink and the run start at the same point (runOrigin in the editor). Two mediums go to T15. T15 starts.
 - 2026-12-27 · T15 merged (#46, squashed) after one Claude review (Codex hit its limit): every field edit one undo step, warnings on their step in ink, a duration brings the pen back; three intermittent browser tests fixed at their cause. Three mediums go first in T16. T16 starts.
 - 2026-12-27 · T17 merged (#45, squashed, rebased on T15 and green on the first run) after three Claude review rounds: unsaved changes never replaced without asking, rename is an undoable edit, delete has undo, other tabs are told only when their own play changes, a full storage cannot block opening. T19 part 1 starts; the owner will draw the real strokes.
+- 2026-12-27 · T19 part 1 merged (#49): evaluation harness, synthetic strokes (labelled synthetic) and the hidden `#capture` screen. Part 2 waits for the owner's phone strokes.
+- 2026-12-27 · T16 merged (#48, squashed) after one Claude review: ball problems marked in ink and never dropped, the handoff-timing offer applied only on tap, every change one undo step. Two mediums (choosing the time of a new event, a stray tap closing the Ball panel) go first in T18. T18 starts.
+- 2026-12-28 · T18 merged (#50, squashed) after three Codex review rounds: Share opens the share sheet, or copies the link with "Link copied.", or shows the link to copy by hand; a link too long becomes a file; shared links carry only the origin, path and play (no query string); a stale manual link is hidden when the play changes; a typed When is used, or refused, when the receiver is tapped, and Escape discards it. A T17 browser test now lengthens the link through the path, since the query string is no longer shared. The Plays-in-every-Watch-view follow-up starts.
