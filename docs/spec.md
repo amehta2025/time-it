@@ -460,6 +460,7 @@ The body faces the way he travels (reversed when backpedalling). Standing still,
 - **Saved plays (T12).** Each committed edit is written to its own `time-it:play:…` record, then `time-it:current` is pointed at it; drag drafts are never written and startup writes nothing. A record that fails to open is listed in `time-it:damaged`, never written to again, and reported once: "Your last play could not be opened, so it was kept on this device." When another tab changes `time-it:current`, this tab says so; both tabs' records stay on disk. If storage is blocked: "Plays can't be saved on this device right now."
 - **Opening a link or file (T14)** saves it as a new record and points `time-it:current` at it; the previous record is never overwritten. After a link is opened the fragment is cleared. A broken link or file shows its problems and the current play stays as it was.
 - **Playbook (T17).** Lists every saved record newest first, damaged ones included (with their problems, exportable, never deleted automatically). Delete removes the row at once with Undo; the record leaves storage only when the user moves on. Anything that would replace a play whose last save failed first asks: "This play is not saved on this device." (Export file, Open anyway, Cancel). Renaming the open play is an undoable edit. A tab is told about another tab only when its own record changes.
+- **Sharing (T18).** Share (Watch, beside Draw; and the Playbook) opens the system share sheet where there is one; otherwise it copies the link and says "Link copied."; if both fail, the link is shown to copy by hand. A cancelled share sheet does nothing. A link is the page's origin and path plus `#play=…`, never the query string. A shown link belongs to the play it was made for and disappears when another play opens. A play too big for a link is saved as a file with T14's message. A shared link opens in Watch.
 - No backend and no accounts until a task asks for them.
 
 ## 10. Interface
@@ -537,4 +538,4 @@ Until a task asks for them: accounts, a backend, collaboration, voice, AI-genera
 
 ## 14. Current state
 
-Since T10, `main` runs on the version 1 engine and the version 1 Dagger, Mesh and Counter (`src/plays/v1`). The version 0 engine, with its predictive quarterback read and built-in Cover 3, is deleted. Watch mode is the only mode; Draw (T11) and Playbook (T17) are next.
+Since T10, `main` runs on the version 1 engine and the version 1 Dagger, Mesh and Counter (`src/plays/v1`). The version 0 engine, with its predictive quarterback read and built-in Cover 3, is deleted. Draw (T11, T13, T15, T16), the Playbook (T17) and Sharing (T18) are merged. Left: T19 part 2 (the owner's real strokes) and T20 (production hardening).
