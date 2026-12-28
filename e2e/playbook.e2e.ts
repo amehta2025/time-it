@@ -104,7 +104,9 @@ test('100 saves are reachable in newest-first order', async ({ page }, info) => 
   await expect(rows.first()).toHaveText(/Practice 100/)
   await press(rows.last(), info)
   await expect(rows.last()).toHaveAttribute('aria-pressed', 'true')
-  await page.evaluate(() => history.replaceState(null, '', '?' + 'a'.repeat(7999)))
+  // An address too long for any link. Shared links carry the app's path but never its query (PR #50 review), so the
+  // length goes in the path.
+  await page.evaluate(() => history.replaceState(null, '', '/' + 'a'.repeat(7999)))
   await tap('Share link')
   await expect(page.getByRole('status')).toContainText('too large for a link, so share it as a file instead.')
   await expect(page.getByRole('button', { name: 'Export file' })).toBeVisible()
