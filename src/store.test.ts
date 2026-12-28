@@ -575,11 +575,47 @@ describe('the ball', () => {
     s().startAdding('handoff')
     const throwRow = eventsOf(s().play).ball[1]
     expect(s().adding!.at).toBeGreaterThan(throwRow.arrives)
-    s().timeAdding(0.8)
+    s().timeAdding('0.8')
     s().tapPlayer('RB')
     expect(events()).toEqual([{ type: 'snap', to: 'QB' }, { type: 'handoff', to: 'RB', at: 0.8 }, { type: 'throw', to: 'X', at: throwRow.at }])
     expect(s()).toMatchObject({ undoing: "Add QB's handoff to RB", event: 1, adding: null })
     expect(s().history.past).toHaveLength(1)
+  })
+
+  it('uses the time written for an add when a receiver is tapped before the field is finished', () => {
+    s().draw()
+    s().showBall(true)
+    s().startAdding('handoff')
+    // Written, never finished with Enter or by leaving the field: the finger lifts on RB first.
+    s().writeAdding('0.8')
+    s().tapPlayer('RB')
+    expect(events().map((e) => [e.type, e.to])).toEqual([['snap', 'QB'], ['handoff', 'RB'], ['throw', 'X']])
+    expect(events()[1]).toMatchObject({ at: 0.8 })
+    expect(s().history.past).toHaveLength(1)
+  })
+
+  it.each([['-2', 'Use more than 0 and at most 20 seconds.'], ['21', 'Use more than 0 and at most 20 seconds.'], ['soon', 'Write a number.'], ['0.805', 'Use at most two decimals.']])(
+    'refuses %s written for an add, keeps the add open, and changes nothing', (text, why) => {
+      s().draw()
+      s().showBall(true)
+      s().startAdding('throw')
+      const before = s().history
+      s().writeAdding(text)
+      s().tapPlayer('Z')
+      s().giveTo('H')
+      expect(s().history).toBe(before)
+      expect(s().adding).toMatchObject({ type: 'throw', error: why })
+    })
+
+  it('a refused time goes with its add: cancelling or starting another clears it', () => {
+    s().draw()
+    s().showBall(true)
+    s().startAdding('throw')
+    expect(s().timeAdding('21')).toBe(false)
+    expect(s().adding!.error).toMatch(/at most 20/)
+    s().startAdding(null)
+    s().startAdding('handoff')
+    expect(s().adding).toMatchObject({ error: null, text: null })
   })
 
   it('a tap on the paper while choosing who gets the ball only stops choosing, and stays in the ball panel', () => {

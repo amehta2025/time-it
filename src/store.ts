@@ -99,7 +99,18 @@ export interface State {
    * In the ball's panel, a handoff or throw being added: it waits for the user to say who gets the ball, on the page or
    * in the panel, before anything is stored. The app never picks the receiver.
    */
-  adding: { type: 'handoff' | 'throw'; at: number } | null
+  adding: {
+    type: 'handoff' | 'throw'
+    /** When it happens, as last taken. */
+    at: number
+    /**
+     * What is written in its When field right now, even before the field is finished: a receiver tapped on the page
+     * lifts the finger before the field loses focus, and the add must use what was written. `null` when untouched.
+     */
+    text: string | null
+    /** Why the time written was not taken. It belongs to this add, and goes with it. */
+    error: string | null
+  } | null
   view: View
   /** The id of the player whose view and job are shown. */
   selected: string
@@ -198,8 +209,17 @@ export interface State {
   openEvent: (index: number | null) => void
   /** Starts adding a handoff or a throw at `nextEventTime`, which waits for who gets it; `null` stops. */
   startAdding: (type: 'handoff' | 'throw' | null) => void
-  /** Sets when the handoff or throw being added happens, in seconds after the snap. Nothing is stored yet. */
-  timeAdding: (at: number) => void
+  /**
+   * What is written in the When field of the handoff or throw being added, on every key. It is read, and checked, when
+   * the field is finished (`timeAdding`) or when a receiver is chosen, whichever comes first. Nothing is stored yet.
+   */
+  writeAdding: (text: string) => void
+  /**
+   * Takes the time written for the handoff or throw being added, in seconds after the snap, if it is one: a number,
+   * to at most two decimals, after the snap and within the play. Otherwise says why and keeps the time it had. Returns
+   * whether it was taken.
+   */
+  timeAdding: (text: string) => boolean
   /**
    * A tap on empty paper in Draw mode, at `at`. With nobody chosen, it offers to add a player there; otherwise it lets
    * him go. In the ball's panel it only steps back (see the action).
@@ -332,6 +352,18 @@ export function nextEventTime(play: Play): number {
   const last = eventsOf(play).ball.at(-1)
   const after = !last || last.type === 'snap' ? 0 : Math.max(last.at, last.arrives)
   return Math.min(MAX_TIME, twentieth(after + (after === 0 ? 1 : 0.5)))
+}
+
+/**
+ * A ball event's time as written in the panel, in seconds after the snap, or why it is not one: a number, to at most
+ * two decimals (so it reads back exactly as written), after the snap and within the longest a play may last.
+ */
+export function timeIn(text: string): number | string {
+  const t = text.trim()
+  const n = t === '' ? NaN : Number(t)
+  if (!Number.isFinite(n)) return 'Write a number.'
+  if (Math.abs(n * 100 - Math.round(n * 100)) >= 1e-9) return 'Use at most two decimals.'
+  return n > 0 && n <= MAX_TIME ? n : `Use more than 0 and at most ${MAX_TIME} seconds.`
 }
 
 /** Where an event at `at` goes among the ball's events: after every one that is not later, so the order stays by time. */
@@ -483,8 +515,20 @@ export const useStore = create<State>()((set, get) => {
     showFormations: (open) => set({ listing: open, chosen: null, addAt: null, report: null, step: null, ballOpen: false, event: null, adding: null }),
     showBall: (open) => set({ ballOpen: open, event: null, adding: null, chosen: null, addAt: null, report: null, suggestion: null, listing: false, step: null }),
     openEvent: (index) => set({ event: index, adding: null, report: null }),
-    startAdding: (type) => set((s) => ({ adding: type && { type, at: nextEventTime(s.history.present) }, event: null, report: null })),
-    timeAdding: (at) => set((s) => (s.adding ? { adding: { ...s.adding, at }, report: null } : {})),
+    startAdding: (type) =>
+      set((s) => ({ adding: type && { type, at: nextEventTime(s.history.present), text: null, error: null }, event: null, report: null })),
+    writeAdding: (text) => set((s) => (s.adding ? { adding: { ...s.adding, text } } : {})),
+    timeAdding: (text) => {
+      const adding = get().adding
+      if (!adding) return false
+      const at = timeIn(text)
+      if (typeof at === 'string') {
+        set({ adding: { ...adding, text, error: at } })
+        return false
+      }
+      set({ adding: { ...adding, at, text: null, error: null }, report: null })
+      return true
+    },
     tapPaper: (at) => {
       const s = get()
       // In the ball's panel a tap on the paper only steps back: it stops choosing who gets the ball, or closes the open
@@ -511,7 +555,10 @@ export const useStore = create<State>()((set, get) => {
         return
       }
       if (s.adding) {
-        const { type, at } = s.adding
+        // What is written in When counts, finished or not. A time that is not one is refused: nothing is stored, and
+        // the add stays open, saying why.
+        if (s.adding.text !== null && !s.timeAdding(s.adding.text)) return
+        const { type, at } = get().adding!
         change((present) => {
           // In time order, before or between the others when the user chose an earlier time.
           const index = placeOf(present, at)

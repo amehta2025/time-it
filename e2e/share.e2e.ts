@@ -40,19 +40,27 @@ const load = (page: Page, play: unknown) => page.evaluate((p) => (window as unkn
 
 /**
  * A browser without a share sheet, whose clipboard keeps what is copied in `window.copied`, or, with `sheet`, one
- * whose share sheet keeps what it was given in `window.sheet`.
+ * whose share sheet keeps what it was given in `window.sheet`. With `clipboard: 'refuse'` copying is refused, so the
+ * link is shown to copy by hand; with `'slow'` it is refused only after 1.5 s.
  */
-async function browserWith(page: Page, { sheet = false } = {}) {
-  await page.addInitScript((withSheet) => {
+async function browserWith(page: Page, { sheet = false, clipboard = 'copy' }: { sheet?: boolean; clipboard?: 'copy' | 'refuse' | 'slow' } = {}) {
+  await page.addInitScript(([withSheet, how]) => {
     const w = window as unknown as { copied?: string; sheet?: ShareData }
     Object.defineProperty(Navigator.prototype, 'share', {
       configurable: true, value: withSheet ? async (data: ShareData) => { w.sheet = data } : undefined,
     })
-    Object.defineProperty(Navigator.prototype, 'clipboard', {
-      configurable: true, get: () => ({ writeText: async (text: string) => { w.copied = text } }),
-    })
-  }, sheet)
+    const writeText = async (text: string) => {
+      if (how === 'slow') await new Promise((done) => setTimeout(done, 1500))
+      if (how !== 'copy') throw new DOMException('Not allowed', 'NotAllowedError')
+      w.copied = text
+    }
+    Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => ({ writeText }) })
+  }, [sheet, clipboard] as const)
 }
+
+const scene = (page: Page) => page.getByRole('img')
+const handLink = (page: Page) => page.getByRole('textbox', { name: 'Link to the play' })
+const current = (page: Page) => page.evaluate(() => (window as unknown as { timeIt: { play: () => { id: string; name: string } } }).timeIt.play())
 
 test.describe('sharing', () => {
   let noErrors: () => void
@@ -88,6 +96,75 @@ test.describe('sharing', () => {
     expect(saved).toEqual(['Dive'])
     otherErrors()
     await fresh.close()
+  })
+
+  test('a shared link is the app address and the play, never the rest of the address bar', async ({ page }, info) => {
+    await browserWith(page)
+    await open(page)
+    // Saved here, so the Playbook lists it and the page below reopens it.
+    await load(page, DIVE)
+    await settled(page)
+    await page.goto('/?private=sentinel-4417')
+    await expect(scene(page)).toHaveAccessibleName(/the play Dive\./)
+    await settled(page)
+    const origin = await page.evaluate(() => location.origin)
+    /** The app's origin and path, then the play: nothing from the query or the old fragment. */
+    const clean = (link: string) => link.startsWith(origin + '/#play=') && /#play=[A-Za-z0-9_-]+$/.test(link)
+
+    // From Watch.
+    await press(button(page, 'Share'), info)
+    await expect(page.getByRole('status')).toHaveText('Link copied.')
+    const fromWatch = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+    expect(clean(fromWatch), fromWatch).toBe(true)
+    expect(fromWatch).not.toContain('sentinel')
+
+    // From the Playbook.
+    await page.evaluate(() => ((window as unknown as { copied?: string }).copied = undefined))
+    await press(button(page, 'Plays'), info)
+    const book = page.getByRole('dialog', { name: 'Playbook' })
+    await press(book.getByRole('button', { name: /^Dive/ }), info)
+    await press(book.getByRole('button', { name: 'Share link', exact: true }), info)
+    await expect(book.getByRole('status')).toHaveText('Link copied.')
+    const fromBook = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+    expect(clean(fromBook), fromBook).toBe(true)
+    expect(fromBook).not.toContain('sentinel')
+  })
+
+  test('a link shown to copy by hand goes as soon as another play is open, even one with the same id', async ({ page }, info) => {
+    await browserWith(page, { clipboard: 'refuse' })
+    await open(page)
+    const dagger = await current(page)
+    await press(button(page, 'Share'), info)
+    await expect(handLink(page)).toBeVisible()
+    const daggerLink = await handLink(page).inputValue()
+
+    // Another play with the same id, opened in this tab: the link shown was Dagger's, so it goes.
+    await load(page, { ...dagger, name: 'Dagger copy' })
+    await expect(scene(page)).toHaveAccessibleName(/the play Dagger copy\./)
+    await expect(handLink(page)).toHaveCount(0)
+    await expect(page.locator('.share-said')).toHaveText('')
+
+    // Its own link, then Dagger opened from his link, again the same id: the copy's link goes too.
+    await press(button(page, 'Share'), info)
+    await expect(handLink(page)).toBeVisible()
+    expect(await handLink(page).inputValue()).not.toBe(daggerLink)
+    await page.evaluate((link) => (location.hash = new URL(link).hash), daggerLink)
+    await expect(scene(page)).toHaveAccessibleName(/the play Dagger\./)
+    expect((await current(page)).id).toBe(dagger.id)
+    await expect(handLink(page)).toHaveCount(0)
+  })
+
+  test('an answer that comes back late, for a play no longer open, is dropped', async ({ page }, info) => {
+    await browserWith(page, { clipboard: 'slow' })
+    await open(page)
+    const dagger = await current(page)
+    await press(button(page, 'Share'), info)
+    // Before copying gives up, another play opens.
+    await load(page, { ...dagger, name: 'Dagger copy' })
+    await expect(scene(page)).toHaveAccessibleName(/the play Dagger copy\./)
+    await page.waitForTimeout(2500)
+    await expect(handLink(page)).toHaveCount(0)
+    await expect(page.locator('.share-said')).toHaveText('')
   })
 
   test('uses the system share sheet where there is one', async ({ page }, info) => {

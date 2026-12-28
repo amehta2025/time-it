@@ -106,8 +106,7 @@ export function BallPanel({ play }: { play: Play }) {
   const open = useStore((s) => s.event)
   const adding = useStore((s) => s.adding)
   const problems = useStore((s) => s.ballProblems())
-  const { openEvent, startAdding, timeAdding, giveTo, dragEvent, dropEvent, showBall } = useStore.getState()
-  const [addError, setAddError] = useState<string | null>(null)
+  const { openEvent, startAdding, timeAdding, writeAdding, giveTo, dragEvent, dropEvent, showBall } = useStore.getState()
   const events = play.ball?.events ?? []
   const shown = open !== null && open < events.length ? open : null
   // The line's length comes from the committed play, so it holds still while a mark is dragged.
@@ -152,20 +151,16 @@ export function BallPanel({ play }: { play: Play }) {
     )
   } else if (adding) {
     const giver = holderAt(play, adding.at)
-    const when = (text: string) => {
-      const n = reading(text)
-      const why = n === null || n === undefined ? 'Write a number.' : twoPlaces(n) ?? (n > 0 && n <= MAX_TIME ? null : `Use more than 0 and at most ${MAX_TIME} seconds.`)
-      setAddError(why)
-      if (!why) timeAdding(n!)
-    }
     body = (
       <div className="player-step" role="group" aria-label={adding.type === 'handoff' ? 'Add a handoff' : 'Add a throw'}>
         <p className="player-step-title">{adding.type === 'handoff' ? 'Who gets the handoff?' : 'Who does he throw to?'}</p>
         <p className="player-empty">Tap him on the page, or here. Change when first to put it before or between the others.</p>
-        {addError && <p className="player-problem">{addError}</p>}
+        {adding.error && <p className="player-problem">{adding.error}</p>}
         <label className="player-field">
           <span>When, in seconds after the snap</span>
-          <TextField key={`adding ${adding.at}`} label="When, in seconds after the snap" value={num(adding.at)} inputMode="decimal" size={5} onCommit={when} />
+          {/* Every key goes to the store, so a receiver tapped before this field is finished still gets this time. */}
+          <TextField key={`adding ${adding.at}`} label="When, in seconds after the snap" value={num(adding.at)} inputMode="decimal" size={5}
+            onInput={(e) => writeAdding(e.currentTarget.value)} onCommit={timeAdding} />
         </label>
         <Who play={play} type={adding.type} giver={giver} onChoose={giveTo} />
         <div className="player-row">
