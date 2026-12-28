@@ -85,7 +85,7 @@
   text-underline-offset: 5px;
 }
 
-/* Chosen in ink: the same underline, no accent. The accent belongs to the selected player alone. */
+/* Chosen in ink: the same underline, no accent, which is kept for the app's one highlighted choice. */
 .kit-choices.kit-ink .kit-button[aria-pressed='true'] {
   color: inherit;
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, open, pointOnPage, press, settled, storedPlay, tapAt, trace } from './support.ts'
+import { collectErrors, open, pointOnPage, press, settled, spotOnPage, storedPlay, tapAt, trace } from './support.ts'
 
 /**
  * Setting the ball in Draw mode (spec §4 "Ball", §10): who gets the snap, handoffs and throws, their times, an event
@@ -27,10 +27,10 @@ const events = async (page: Page) => ((await storedPlay(page)) as unknown as Bal
 const lines = (page: Page) => page.getByRole('list', { name: 'Ball events' }).locator('.player-step-line')
 const marks = (page: Page) => page.getByRole('group', { name: 'The ball in time' }).getByRole('slider')
 
-/** Draw mode on `play`, with the ball's panel open. */
+/** Draw mode on `play` (Dagger with `null`), with the ball's panel open. */
 async function ballOf(page: Page, play: unknown, info: Parameters<typeof tapAt>[2]) {
   await open(page)
-  await page.evaluate((p) => (window as unknown as { timeIt: { load: (p: unknown) => void } }).timeIt.load(p), play)
+  if (play) await page.evaluate((p) => (window as unknown as { timeIt: { load: (p: unknown) => void } }).timeIt.load(p), play)
   await button(page, 'Draw').click()
   await settled(page)
   await press(button(page, 'Ball'), info)
@@ -122,10 +122,108 @@ test.describe('the ball', () => {
     await expect(page.locator('.kit-mark.kit-flagged')).toHaveText('Handoff')
   })
 
+  test('adds a handoff before a later throw, at the time chosen while adding', async ({ page }, info) => {
+    // Dagger: the snap to QB, then his throw to X.
+    await ballOf(page, null, info)
+    await press(button(page, 'Add a handoff'), info)
+    const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
+    await when.fill('0.8')
+    await when.press('Enter')
+    await expect(when).toHaveValue('0.8')
+    await press(page.getByRole('group', { name: 'Who gets the handoff' }).getByRole('button', { name: 'Running back' }), info)
+    await expect(button(page, "Undo Add QB's handoff to RB")).toBeEnabled()
+    const stored = (await events(page))!
+    expect(stored.map((e) => [e.type, e.to, e.at])).toEqual([['snap', 'QB', undefined], ['handoff', 'RB', 0.8], ['throw', 'X', stored[2].at]])
+  })
+
+  for (const [type, who] of [['handoff', 'RB'], ['throw', 'Z']] as const) {
+    test(`a ${type} uses the time written when its receiver is tapped on the page, without Enter`, async ({ page }, info) => {
+      await ballOf(page, null, info)
+      await press(button(page, type === 'handoff' ? 'Add a handoff' : 'Add a throw'), info)
+      // Written, then straight to the receiver on the page: the field is never finished with Enter.
+      await page.getByRole('textbox', { name: 'When, in seconds after the snap' }).fill('0.8')
+      await tapAt(page, await spotOnPage(page, who, { draw: true }), info)
+      await expect(button(page, `Undo Add QB's ${type} to ${who}`)).toBeEnabled()
+      // At 0.8 s it lands before Dagger's throw at 2.29 s.
+      const stored = (await events(page))!
+      expect(stored.map((e) => [e.type, e.to])).toEqual([['snap', 'QB'], [type, who], ['throw', 'X']])
+      expect(stored[1].at).toBe(0.8)
+    })
+
+    for (const bad of ['-2', '21']) {
+      test(`a ${type} written at ${bad} s is refused when its receiver is tapped, and nothing changes`, async ({ page }, info) => {
+        await ballOf(page, null, info)
+        const before = await events(page)
+        await press(button(page, type === 'handoff' ? 'Add a handoff' : 'Add a throw'), info)
+        await page.getByRole('textbox', { name: 'When, in seconds after the snap' }).fill(bad)
+        await tapAt(page, await spotOnPage(page, who, { draw: true }), info)
+        await expect(page.locator('.player-problem')).toHaveText('Use more than 0 and at most 20 seconds.')
+        // Still choosing who gets it; no step to undo; the play as it was.
+        await expect(page.getByRole('group', { name: type === 'handoff' ? 'Add a handoff' : 'Add a throw', exact: true })).toBeVisible()
+        await expect(button(page, 'Undo')).toBeDisabled()
+        expect(await events(page)).toEqual(before)
+        // Cancelling takes the refusal with it; a new add starts clean.
+        await press(button(page, 'Cancel'), info)
+        await press(button(page, 'Add a handoff'), info)
+        await expect(page.locator('.player-problem')).toHaveCount(0)
+      })
+    }
+  }
+
+  test('a time written and then put back with Escape is not used: the receiver gets the time shown', async ({ page }, info) => {
+    await ballOf(page, null, info)
+    await press(button(page, 'Add a handoff'), info)
+    const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
+    const shown = await when.inputValue()
+    expect(shown).toBe('4.2')
+    await when.fill('0.8')
+    await when.press('Escape')
+    await expect(when).toHaveValue('4.2')
+    await tapAt(page, await spotOnPage(page, 'RB', { draw: true }), info)
+    await expect(button(page, "Undo Add X's handoff to RB")).toBeEnabled()
+    // After the throw, at the time shown, not before it at the 0.8 s that was put back.
+    const stored = (await events(page))!
+    expect(stored.map((e) => [e.type, e.to])).toEqual([['snap', 'QB'], ['throw', 'X'], ['handoff', 'RB']])
+    expect(stored[2].at).toBe(4.2)
+  })
+
+  test('the open mark always shows its word, even where it would give way to another', async ({ page }, info) => {
+    await ballOf(page, null, info)
+    // A handoff at 2.2 s, right before the throw at 2.29 s: their words cannot both fit.
+    await press(button(page, 'Add a handoff'), info)
+    const when = page.getByRole('textbox', { name: 'When, in seconds after the snap' })
+    await when.fill('2.2')
+    await when.press('Enter')
+    await press(page.getByRole('group', { name: 'Who gets the handoff' }).getByRole('button', { name: 'Running back' }), info)
+    await press(button(page, 'All events'), info)
+    const word = (i: number) => marks(page).nth(i).locator('.kit-line-word')
+    // With nothing open, the later word gives way.
+    await expect(word(2)).toHaveClass(/kit-quiet/)
+    // Open the throw, the one that gave way: now its word shows, in ink, and the handoff's gives way instead.
+    await press(lines(page).nth(2), info)
+    await expect(marks(page).nth(2)).toHaveClass(/kit-open/)
+    await expect(word(2)).not.toHaveClass(/kit-quiet/)
+    expect(await word(2).evaluate((e) => getComputedStyle(e).color)).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(word(1)).toHaveClass(/kit-quiet/)
+  })
+
+  test('a tap on empty paper while choosing who gets the ball only stops choosing', async ({ page }, info) => {
+    await ballOf(page, null, info)
+    await press(button(page, 'Add a throw'), info)
+    await expect(page.getByRole('group', { name: 'Add a throw', exact: true })).toBeVisible()
+    // Empty paper, far from every player.
+    await tapAt(page, await pointOnPage(page, -20, 30, { draw: true }), info)
+    await expect(page.getByRole('group', { name: 'Add a throw', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'The ball', exact: true })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Add a player here' })).toHaveCount(0)
+    await expect(button(page, 'Undo')).toBeDisabled()
+  })
+
   test('offers a better time, changes nothing until tapped, and accepting is one step to undo', async ({ page }, info) => {
     await ballOf(page, DIVE, info)
     const offer = page.getByRole('group', { name: 'Suggestion' })
-    await expect(offer).toContainText('Move the handoff to 0.8 s, when QB and RB meet.')
+    // Said to two decimals, the value that is stored, shown on the line and named in the step to undo.
+    await expect(offer).toContainText('Move the handoff to 0.82 s, when QB and RB meet.')
     expect((await events(page))![1].at).toBe(0.2)
     await expect(button(page, 'Undo')).toBeDisabled()
     await press(offer.getByRole('button', { name: 'Move it' }), info)

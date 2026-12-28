@@ -91,7 +91,45 @@ test.describe('the player panel', () => {
     await expect(button(page, 'Remove')).toBeVisible()
   })
 
-  test('shows a time exactly as written, and a wait needs a number', async ({ page }, info) => {
+  test('a wait needs a number: an empty duration is refused, and nothing changes', async ({ page }, info) => {
+    await open(page)
+    const play = {
+      version: 1, id: 'wait', name: 'Wait', players: [
+        { id: 'W', team: 'offense', label: 'W', role: 'WR', start: { x: -10, y: -1 }, actions: [{ do: 'wait', for: 0.5 }, { do: 'run', path: [{ x: -10, y: 10 }] }] },
+      ],
+    }
+    await page.evaluate((p) => (window as unknown as { timeIt: { load: (p: unknown) => void } }).timeIt.load(p), play)
+    await button(page, 'Draw').click()
+    await settled(page)
+    await tapAt(page, await pointOnPage(page, -10, -1, { draw: true }), info)
+    await press(step(page, 'Wait 0.5 s'), info)
+    await write(page, /^How long/, '')
+    await expect(page.locator('.player-problem')).toHaveText('Write a number.')
+    await expect(page.locator('.player-step-title')).toHaveText('Wait 0.5 s')
+    await expect(button(page, 'Undo')).toBeDisabled()
+  })
+
+  test('job and why wrap onto more lines, and Enter finishes instead of starting a new line', async ({ page }, info) => {
+    await choose(page, 'X', info)
+    const texts = {
+      Job: 'Run hard off the line, sell the go to the safety, then break inside at fifteen yards.',
+      Why: 'The safety has to choose between you and the post, and either way the window opens.',
+    }
+    // Each is a field that wraps: as tall as its text, and Enter finishes it as one step, with no new line.
+    for (const name of ['Job', 'Why'] as const) {
+      const box = field(page, name)
+      expect(await box.evaluate((e) => e.tagName)).toBe('TEXTAREA')
+      const before = (await box.boundingBox())!.height
+      await box.fill(texts[name])
+      expect((await box.boundingBox())!.height, `${name} grows with its text`).toBeGreaterThan(before)
+      await box.press('Enter')
+      await expect(button(page, name === 'Job' ? "Undo Write X's job" : 'Undo Write why for X')).toBeEnabled()
+      await expect(box).toHaveValue(texts[name])
+    }
+    expect((await storedPlay(page)).players.find((p) => p.id === 'X')).toMatchObject({ job: texts.Job, why: texts.Why })
+  })
+
+  test('shows a time exactly as written', async ({ page }, info) => {
     await choose(page, 'LT', info)
     await press(step(page, 'Block DE to the end'), info)
     await write(page, /^How long/, '1.25')

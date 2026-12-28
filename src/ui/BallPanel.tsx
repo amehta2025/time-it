@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { eventsOf, MAX_TIME, type BallEvent, type Play, type Player } from '../engine'
-import { holderOf, useStore } from '../store'
+import { eventsOf, MAX_TIME, type BallEvent, type Play, type Player, type Suggestion } from '../engine'
+import { holderAt, useStore } from '../store'
 import { eventLine, giverOf } from './ballLines'
 import { Button, ChoiceRow, MarkLine, TextField } from './kit'
 import { nameOf } from './names'
@@ -27,8 +27,20 @@ function Who({ play, type, giver, chosen, onChoose }: { play: Play; type: BallEv
   )
 }
 
+/**
+ * What an offer says. A better handoff time is said to the two decimals the panel shows everywhere, the value the line,
+ * the field and the step to undo show once it is accepted; the engine words it to a tenth.
+ */
+function offerText(play: Play, offer: Suggestion, index: number): string {
+  const moved = offer.next.ball?.events[index]
+  if (offer.kind !== 'handoff-timing' || !moved || moved.type === 'snap') return offer.message
+  const label = (id: string | null | undefined) => play.players.find((p) => p.id === id)?.label ?? id
+  return `Move the handoff to ${num(moved.at)} s, when ${label(offer.player ?? giverOf(play, index))} and ${label(moved.to)} meet.`
+}
+
 /** The engine's problems with event `index`, and what it offers for it, each one line under the event, in ink. */
 function Notes({ index }: { index: number }) {
+  const play = useStore((s) => s.history.present)
   const problems = useStore((s) => s.ballProblems()).get(index) ?? []
   const offer = useStore((s) => s.ballOffers()).get(index)
   const acceptOffer = useStore((s) => s.acceptOffer)
@@ -37,7 +49,7 @@ function Notes({ index }: { index: number }) {
       {problems.map((p, i) => <p key={i} className="player-problem">{p.message}</p>)}
       {offer && (
         <div className="ball-offer" role="group" aria-label="Suggestion">
-          <p>{offer.message}</p>
+          <p>{offerText(play, offer, index)}</p>
           <Button look="link" onClick={() => acceptOffer(index)}>Move it</Button>
         </div>
       )}
@@ -94,7 +106,7 @@ export function BallPanel({ play }: { play: Play }) {
   const open = useStore((s) => s.event)
   const adding = useStore((s) => s.adding)
   const problems = useStore((s) => s.ballProblems())
-  const { openEvent, startAdding, giveTo, dragEvent, dropEvent, showBall } = useStore.getState()
+  const { openEvent, startAdding, timeAdding, writeAdding, giveTo, dragEvent, dropEvent, showBall } = useStore.getState()
   const events = play.ball?.events ?? []
   const shown = open !== null && open < events.length ? open : null
   // The line's length comes from the committed play, so it holds still while a mark is dragged.
@@ -117,8 +129,9 @@ export function BallPanel({ play }: { play: Play }) {
         text: WORDS[e.type],
         label: eventLine(play, i),
         movable: e.type !== 'snap',
-        // The snap is always at the start; an event soon after it says more, above all one with a problem.
-        yields: e.type === 'snap',
+        // The open event's word always shows. Otherwise the snap, always at the start, gives way: an event soon after it
+        // says more, above all one with a problem.
+        yields: shown === null ? e.type === 'snap' : shown !== i,
         flagged: (problems.get(i)?.length ?? 0) > 0,
         open: shown === i,
       }))}
@@ -137,12 +150,19 @@ export function BallPanel({ play }: { play: Play }) {
       </>
     )
   } else if (adding) {
-    const giver = holderOf(play)
+    const giver = holderAt(play, adding.at)
     body = (
-      <div className="player-step" role="group" aria-label={adding === 'handoff' ? 'Add a handoff' : 'Add a throw'}>
-        <p className="player-step-title">{adding === 'handoff' ? 'Who gets the handoff?' : 'Who does he throw to?'}</p>
-        <p className="player-empty">Tap him on the page, or here.</p>
-        <Who play={play} type={adding} giver={giver} onChoose={giveTo} />
+      <div className="player-step" role="group" aria-label={adding.type === 'handoff' ? 'Add a handoff' : 'Add a throw'}>
+        <p className="player-step-title">{adding.type === 'handoff' ? 'Who gets the handoff?' : 'Who does he throw to?'}</p>
+        <p className="player-empty">Tap him on the page, or here. Change when first to put it before or between the others.</p>
+        {adding.error && <p className="player-problem">{adding.error}</p>}
+        <label className="player-field">
+          <span>When, in seconds after the snap</span>
+          {/* Every key goes to the store, so a receiver tapped before this field is finished still gets this time. */}
+          <TextField key={`adding ${adding.at}`} label="When, in seconds after the snap" value={num(adding.at)} inputMode="decimal" size={5}
+            onInput={(e) => writeAdding(e.currentTarget.value)} onCommit={timeAdding} onRevert={() => writeAdding(null)} />
+        </label>
+        <Who play={play} type={adding.type} giver={giver} onChoose={giveTo} />
         <div className="player-row">
           <Button look="link" onClick={() => startAdding(null)}>Cancel</Button>
         </div>

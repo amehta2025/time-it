@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { Play } from '../../engine'
 import { checkRecord, copyOf, listPlays, renamed, type Entry } from '../../library/book'
-import { encodeLink, exportFile } from '../../library/transfer'
+import { saveFile } from '../../library/share'
+import { exportFile } from '../../library/transfer'
 import { counter } from '../../plays/v1/counter'
 import { dagger } from '../../plays/v1/dagger'
 import { mesh } from '../../plays/v1/mesh'
 import { useStore } from '../../store'
 import { Button } from '../kit'
+import { Share } from '../Share'
 import './playbook.css'
 
 const blank: Play = {
@@ -19,11 +21,7 @@ function download(entry: Pick<Entry, 'play' | 'json'>) {
   const result = entry.play ? exportFile(entry.play) : null
   if (result && !result.ok) throw new Error(result.problems.join(' '))
   const file = result?.value ?? new File([entry.json], 'damaged-play.json', { type: 'application/json' })
-  const anchor = document.createElement('a')
-  anchor.download = file.name
-  anchor.href = URL.createObjectURL(file)
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(anchor.href), 30000)
+  saveFile(file)
 }
 
 export function Unsaved({ cancel, proceed }: { cancel: () => void; proceed: () => void }) {
@@ -47,29 +45,6 @@ export function Unsaved({ cancel, proceed }: { cancel: () => void; proceed: () =
     <Button look="link" onClick={proceed}>Open anyway</Button>
     <Button look="link" onClick={cancel}>Cancel</Button>
   </dialog>
-}
-
-function Share({ play }: { play: Play }) {
-  const [notice, setNotice] = useState('')
-  const [link, setLink] = useState('')
-  async function send() {
-    const result = await encodeLink(play, location.href)
-    if (!result.ok) return setNotice(result.problems.join(' '))
-    try {
-      if (navigator.share) await navigator.share({ title: play.name, url: result.value })
-      else {
-        await navigator.clipboard.writeText(result.value)
-        setNotice('Link copied.')
-      }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setLink(result.value)
-    }
-  }
-  return <>
-    <Button look="link" onClick={send}>Share link</Button>
-    {notice && <p role="status">{notice}</p>}
-    {link && <input readOnly aria-label="Copy link" onFocus={e => e.target.select()} value={link} />}
-  </>
 }
 
 type Props = {
@@ -268,7 +243,7 @@ export function Playbook({ active, close, restore, guard, pending, setPending, f
                 {!selected.protected && <Button look="link" onClick={() => { setPreviousName(undefined); setPanel('rename') }}>Rename</Button>}
               </>}
               <Button look="link" onClick={() => attempt(() => download(selected))}>Export file</Button>
-              {selected.play && <Share key={selected.key} play={selected.play} />}
+              {selected.play && <Share key={selected.key} play={selected.play} label="Share link" />}
             </div>
             <Button look="link" onClick={() => remove(selected)}>Delete</Button>
           </> : <Button look="link" className="book-add" onClick={() => setPanel('new')}>+ New play</Button>}
